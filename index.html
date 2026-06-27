@@ -1,0 +1,1705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sprint for Survival</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0e0600; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: 'Segoe UI', sans-serif; }
+    canvas { border: 3px solid #c8860a; border-radius: 8px; display: block; }
+    #ui { color: #f5c842; font-size: 20px; margin-bottom: 10px; letter-spacing: 3px; text-shadow: 0 0 12px #e8791a; }
+    #gameWrapper { position: relative; display: inline-block; }
+    #accountOverlay {
+      display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(5,1,0,0.97); border: 3px solid #c8860a; border-radius: 8px;
+      flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      padding: 28px; z-index: 20;
+    }
+    .ac-logo { color: #f5c030; font-size: 21px; font-weight: bold; letter-spacing: 2px; text-align: center; }
+    .ac-sub  { color: rgba(190,140,60,0.55); font-size: 12px; text-align: center; margin-top: -6px; }
+    .ac-tabs { display: flex; border: 1.5px solid #5a3c08; border-radius: 8px; overflow: hidden; }
+    .ac-tab  { flex: 1; padding: 9px 24px; background: transparent; color: #7a5020; border: none;
+               cursor: pointer; font-size: 13px; font-weight: bold; font-family: 'Segoe UI', sans-serif; transition: all .15s; }
+    .ac-tab.active { background: #b87808; color: #fff; }
+    .ac-input { width: 280px; padding: 11px 15px; background: rgba(255,200,80,0.05); border: 1.5px solid #5a3c08;
+                border-radius: 8px; color: #f0d890; font-size: 14px; font-family: 'Segoe UI', sans-serif;
+                outline: none; transition: border-color .15s; }
+    .ac-input:focus { border-color: #c8860a; }
+    .ac-input::placeholder { color: rgba(160,110,30,0.35); }
+    .ac-form { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .ac-btn  { width: 280px; padding: 12px; border: none; border-radius: 8px; font-size: 14px;
+               font-weight: bold; font-family: 'Segoe UI', sans-serif; cursor: pointer; transition: all .15s; }
+    .ac-btn.primary   { background: #b87808; color: #fff; }
+    .ac-btn.primary:hover { background: #d89820; }
+    .ac-btn.secondary { background: transparent; color: #7a5828; border: 1.5px solid #5a3c08; }
+    .ac-btn.secondary:hover { color: #c8a050; border-color: #a87030; }
+    .ac-btn.danger    { background: transparent; color: #993322; border: 1.5px solid #6a2218; }
+    .ac-btn.danger:hover { color: #ff6644; border-color: #cc3322; }
+    .ac-msg  { color: #ff6644; font-size: 12px; min-height: 16px; text-align: center; }
+    .ac-note { color: rgba(120,80,30,0.4); font-size: 10px; text-align: center; margin-top: -4px; }
+    .ac-user-badge { color: #f5c030; font-size: 18px; font-weight: bold; text-align: center; }
+    .ac-user-info  { color: rgba(190,150,60,0.65); font-size: 12px; text-align: center; }
+    #acLoggedIn { display: none; flex-direction: column; align-items: center; gap: 12px; }
+    #acLoginArea{ display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  </style>
+</head>
+<body>
+  <div id="ui">SPRINT FOR SURVIVAL</div>
+  <div id="gameWrapper">
+    <canvas id="gameCanvas" width="480" height="640"></canvas>
+
+    <div id="accountOverlay">
+      <div class="ac-logo">🐆 SPRINT FOR SURVIVAL</div>
+      <div class="ac-sub">Create an account to save progress across any device</div>
+
+      <!-- Logged-in view -->
+      <div id="acLoggedIn">
+        <div class="ac-user-badge">👤 <span id="acUserDisplay"></span></div>
+        <div class="ac-user-info">Your progress is saved automatically.</div>
+        <button class="ac-btn primary" onclick="hideAccountOverlay()">CLOSE</button>
+        <button class="ac-btn danger"  onclick="acLogout()">LOG OUT</button>
+      </div>
+
+      <!-- Login / Create view -->
+      <div id="acLoginArea">
+        <div class="ac-tabs">
+          <button class="ac-tab active" id="tabLogin"  onclick="acTab('login')">LOG IN</button>
+          <button class="ac-tab"        id="tabCreate" onclick="acTab('create')">CREATE ACCOUNT</button>
+        </div>
+        <div class="ac-form">
+          <input class="ac-input" id="acUser" type="text"     placeholder="Username" maxlength="20" autocomplete="username">
+          <input class="ac-input" id="acPass" type="password" placeholder="Password" maxlength="40" autocomplete="current-password">
+          <div id="acMsg" class="ac-msg"></div>
+          <button class="ac-btn primary"    id="acSubmitBtn" onclick="acSubmit()">LOG IN</button>
+          <button class="ac-btn secondary"  onclick="acGuest()">Continue as Guest</button>
+        </div>
+      </div>
+
+      <div class="ac-note">Guest progress is stored locally on this device only.</div>
+    </div>
+  </div>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
+<script>
+// ── FIREBASE SETUP ───────────────────────────────────────────────────────────
+// Fill these in from: Firebase Console → Project Settings → General → Your apps → Web app
+const firebaseConfig = {
+  apiKey:            "PASTE_YOUR_API_KEY",
+  authDomain:        "PASTE_YOUR_PROJECT.firebaseapp.com",
+  projectId:         "PASTE_YOUR_PROJECT_ID",
+  storageBucket:     "PASTE_YOUR_PROJECT.appspot.com",
+  messagingSenderId: "PASTE_YOUR_SENDER_ID",
+  appId:             "PASTE_YOUR_APP_ID",
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db   = firebase.firestore();
+
+// Firebase Auth needs a real email format — usernames are mapped deterministically
+// so no separate username→email lookup table is needed.
+function _usernameToEmail(username) { return username.toLowerCase() + '@sprintforsurvival.app'; }
+function _validUsername(u) { return /^[a-zA-Z0-9_.-]{2,20}$/.test(u); }
+
+function _authErrorMessage(err) {
+  switch (err.code) {
+    case 'auth/email-already-in-use': return 'Username already taken.';
+    case 'auth/weak-password':        return 'Password needs at least 6 characters.';
+    case 'auth/invalid-email':        return 'Username contains invalid characters.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':   return 'Incorrect username or password.';
+    case 'auth/too-many-requests':    return 'Too many attempts. Try again later.';
+    case 'auth/network-request-failed': return 'Network error. Check your connection.';
+    default: return err.message || 'Something went wrong.';
+  }
+}
+
+const canvas = document.getElementById('gameCanvas');
+const ctx    = canvas.getContext('2d');
+
+// ── FACTS ──────────────────────────────────────────────────────────────────
+const FACTS = [
+  "Only ~7,000 cheetahs remain in the wild today.",
+  "Cheetahs are listed as Vulnerable on the IUCN Red List.",
+  "70% of cheetahs live outside protected areas, near human conflict.",
+  "Cheetah cubs have a 90% mortality rate in the wild.",
+  "Illegal trafficking is one of the biggest threats to cheetahs.",
+  "Habitat loss has cost cheetahs 91% of their historic range.",
+  "Cheetahs cannot roar — they chirp and purr like house cats.",
+  "A cheetah can only sprint ~20 seconds before overheating.",
+  "After a hard sprint, cheetahs must rest 15–30 min or risk death.",
+  "A cheetah goes 0 to 60 mph in just 3 seconds.",
+  "Female cheetahs raise their cubs alone for up to 18 months.",
+  "Only ~40 Asiatic cheetahs survive, all in Iran.",
+];
+
+// ── PERSPECTIVE CONSTANTS ──────────────────────────────────────────────────
+const VP       = { x: 240, y: 185 }; // vanishing point
+const FLOOR_Y  = 545;                 // ground level at player
+const LANE_POS = [110, 240, 370];     // lane x at player level
+
+function proj(laneX, progress) {
+  // progress 0 = at horizon, 1 = at player feet
+  const t = Math.pow(progress, 0.62);
+  return {
+    x: VP.x + (laneX - VP.x) * progress,
+    y: VP.y + (FLOOR_Y - VP.y) * progress,
+    s: 0.22 + 0.78 * t   // larger min so obstacles visible at distance
+  };
+}
+
+// ── SKINS ──────────────────────────────────────────────────────────────────
+const SKINS = [
+  { id:'common',    name:'Common Cheetah',       cost:0,    body:'#d4a535', belly:'#f2dfa0', spot:'rgba(14,4,0,0.9)',  tailRing:'#1a0800',
+    fact:'The most widespread cheetah — still only ~7,000 remain in the wild.' },
+  { id:'king',      name:'King Cheetah',          cost:400,  body:'#c89a28', belly:'#ecd890', spot:'rgba(8,2,0,0.95)', tailRing:'#0a0300', style:'king',
+    fact:'King cheetahs have a rare mutation causing spots to merge into bold stripes.' },
+  { id:'albino',    name:'Albino Cheetah',        cost:700,  body:'#f4edd8', belly:'#fffaf2', spot:'rgba(190,160,100,0.55)', tailRing:'#c8b878',
+    fact:'Albino cheetahs are extraordinarily rare — only a handful ever documented.' },
+  { id:'northwest', name:'NW African Cheetah',    cost:300,  body:'#c8a020', belly:'#e8d080', spot:'rgba(14,4,0,0.85)', tailRing:'#180800',
+    fact:'Fewer than 250 Northwest African cheetahs survive — critically endangered.' },
+  { id:'asiatic',   name:'Asiatic Cheetah',       cost:0,    unlockCubs:50, body:'#ba9420', belly:'#dcc870', spot:'rgba(12,4,0,0.88)', tailRing:'#140600',
+    fact:'Only ~40 Asiatic cheetahs remain, all in Iran. The rarest large cat on Earth.' },
+];
+
+// ── ACCOUNT SYSTEM (Firebase Auth + Firestore) ──────────────────────────────
+let currentUser = null;   // username (display only)
+let currentUid  = null;   // Firebase Auth UID — key for the Firestore doc
+let _acMode     = 'login';
+let _acBusy     = false;
+
+function loadUserData(data) {
+  coins         = data.coins || 0;
+  selectedSkin  = data.skin  || 'common';
+  ownedSkins    = data.owned || ['common'];
+  totalCubsEver = data.cubs  || 0;
+}
+
+function saveProgress() {
+  if (currentUid) {
+    db.collection('users').doc(currentUid).set(
+      { username: currentUser, coins, skin: selectedSkin, owned: ownedSkins, cubs: totalCubsEver },
+      { merge: true }
+    ).catch(e => console.error('saveProgress failed:', e));
+  } else {
+    localStorage.setItem('sfs_coins', coins);
+    localStorage.setItem('sfs_skin',  selectedSkin);
+    localStorage.setItem('sfs_owned', JSON.stringify(ownedSkins));
+    localStorage.setItem('sfs_cubs',  totalCubsEver);
+  }
+}
+
+function showAccountOverlay() {
+  const ol = document.getElementById('accountOverlay');
+  const li = document.getElementById('acLoggedIn');
+  const la = document.getElementById('acLoginArea');
+  if (currentUser) {
+    document.getElementById('acUserDisplay').textContent = currentUser;
+    li.style.display = 'flex'; la.style.display = 'none';
+  } else {
+    li.style.display = 'none'; la.style.display = 'flex';
+  }
+  ol.style.display = 'flex';
+}
+function hideAccountOverlay() { document.getElementById('accountOverlay').style.display = 'none'; }
+
+function acTab(mode) {
+  _acMode = mode;
+  document.getElementById('tabLogin').classList.toggle('active',  mode === 'login');
+  document.getElementById('tabCreate').classList.toggle('active', mode === 'create');
+  document.getElementById('acSubmitBtn').textContent = mode === 'login' ? 'LOG IN' : 'CREATE ACCOUNT';
+  document.getElementById('acMsg').textContent = '';
+}
+
+async function acSubmit() {
+  if (_acBusy) return;
+  const username = document.getElementById('acUser').value.trim();
+  const password = document.getElementById('acPass').value;
+  const msg       = document.getElementById('acMsg');
+  const submitBtn = document.getElementById('acSubmitBtn');
+  if (!username || !password)  { msg.textContent = 'Enter a username and password.'; return; }
+  if (!_validUsername(username)) { msg.textContent = 'Username: 2-20 letters, numbers, _ . or -'; return; }
+
+  _acBusy = true; submitBtn.disabled = true; msg.style.color = '#caa050'; msg.textContent = 'Please wait…';
+  const email = _usernameToEmail(username);
+  try {
+    if (_acMode === 'login') {
+      const cred = await auth.signInWithEmailAndPassword(email, password);
+      const doc  = await db.collection('users').doc(cred.user.uid).get();
+      currentUser = username; currentUid = cred.user.uid;
+      loadUserData(doc.exists ? doc.data() : {});
+    } else {
+      if (password.length < 6) throw { code: 'auth/weak-password' };
+      const cred = await auth.createUserWithEmailAndPassword(email, password);
+      currentUser = username; currentUid = cred.user.uid;
+      coins = 0; selectedSkin = 'common'; ownedSkins = ['common']; totalCubsEver = 0;
+      await db.collection('users').doc(cred.user.uid).set({ username, coins: 0, skin: 'common', owned: ['common'], cubs: 0 });
+    }
+    hideAccountOverlay();
+  } catch (err) {
+    msg.style.color = '#ff6644';
+    msg.textContent = _authErrorMessage(err);
+  } finally {
+    _acBusy = false; submitBtn.disabled = false;
+  }
+}
+
+function acGuest() {
+  if (currentUid) auth.signOut();
+  currentUser = null; currentUid = null;
+  coins         = parseInt(localStorage.getItem('sfs_coins') || '0');
+  selectedSkin  = localStorage.getItem('sfs_skin') || 'common';
+  ownedSkins    = JSON.parse(localStorage.getItem('sfs_owned') || '["common"]');
+  totalCubsEver = parseInt(localStorage.getItem('sfs_cubs') || '0');
+  hideAccountOverlay();
+}
+
+function acLogout() {
+  auth.signOut();
+  currentUser = null; currentUid = null;
+  coins = 0; selectedSkin = 'common'; ownedSkins = ['common']; totalCubsEver = 0;
+  acTab('login');
+  document.getElementById('acUser').value = '';
+  document.getElementById('acPass').value = '';
+  document.getElementById('acMsg').textContent = '';
+  showAccountOverlay();
+}
+
+// Enter key submits the form
+['acUser','acPass'].forEach(id => {
+  document.getElementById(id).addEventListener('keydown', e => { if (e.key === 'Enter') acSubmit(); });
+});
+
+// ── PERSISTENT STORAGE (guest defaults — overridden by loadUserData if signed in) ──
+let coins         = parseInt(localStorage.getItem('sfs_coins') || '0');
+let selectedSkin  = localStorage.getItem('sfs_skin') || 'common';
+let ownedSkins    = JSON.parse(localStorage.getItem('sfs_owned') || '["common"]');
+let totalCubsEver = parseInt(localStorage.getItem('sfs_cubs') || '0');
+
+function getSkin() { return SKINS.find(s => s.id === selectedSkin) || SKINS[0]; }
+
+// ── STATE ──────────────────────────────────────────────────────────────────
+let gameState   = 'title';
+let score       = 0;
+let cubsSaved   = 0;
+let currentFact = '';
+let deathReason = '';
+let runCoins    = 0;
+
+// ── POSE ───────────────────────────────────────────────────────────────────
+let poseTimer = 0;
+let poseFrame = 0; // 0 = legs out, 1 = legs tucked
+
+// ── LANES ──────────────────────────────────────────────────────────────────
+let laneIndex = 1;
+let cheetahX  = LANE_POS[laneIndex];
+let targetX   = cheetahX;
+
+// ── HEAT / SPRINT ──────────────────────────────────────────────────────────
+let heat        = 0;
+let isSprinting = false;
+const HEAT_RISE = 0.58;
+const HEAT_COOL = 0.24;
+let baseSpeed   = 0.005;
+
+// ── FLIP ───────────────────────────────────────────────────────────────────
+let flipTimer    = 0;   // counts from 1→FLIP_FRAMES while flipping
+let flipCooldown = 0;   // counts down after flip ends
+const FLIP_FRAMES   = 68;
+const FLIP_COOLDOWN = 140;
+
+// ── PARTICLES ──────────────────────────────────────────────────────────────
+let dustParticles    = [];
+let sparkleParticles = [];
+let popups           = [];
+
+function spawnDust(x, y) {
+  const n = isSprinting ? 5 : 2;
+  for (let i = 0; i < n; i++) {
+    dustParticles.push({ x: x + (Math.random()-0.5)*28, y: y + 10 + Math.random()*12,
+      vx: (Math.random()-0.5)*3, vy: Math.random()*-1.2, life: 1, size: 4+Math.random()*6 });
+  }
+}
+function spawnSparkle(x, y) {
+  for (let i = 0; i < 16; i++) {
+    const a = (i/16)*Math.PI*2;
+    sparkleParticles.push({ x, y, vx: Math.cos(a)*(2+Math.random()*3), vy: Math.sin(a)*(2+Math.random()*3),
+      life: 1, size: 2+Math.random()*3 });
+  }
+  popups.push({ x, y: y - 10, text: '+CUB SAVED!', life: 1 });
+}
+
+// ── SIDE ENVIRONMENT (trees/bushes that scroll in on sides) ────────────────
+let sideEnv      = [];
+let sideEnvTimer = 0;
+
+function spawnSideEnv() {
+  // spawn one on each side at top of ground
+  for (const side of [-1, 1]) {
+    const type = Math.random() < 0.45 ? 'tree' : 'bush';
+    sideEnv.push({ sx: side, progress: 0.02, type, size: 0.5 + Math.random()*0.6 });
+  }
+}
+
+// ── OBSTACLES & CUBS ───────────────────────────────────────────────────────
+let obstacles    = [];
+let cubs         = [];
+let spawnTimer   = 0;
+let spawnEvery   = 110; // frames
+let cubCooldown  = 280;
+
+function spawnObstacle() {
+  const lane = Math.floor(Math.random() * 3);
+  const type = Math.random() < 0.5 ? 'truck' : 'fence';
+  obstacles.push({ lane, type, progress: 0.01 });
+
+  cubCooldown--;
+  if (cubCooldown <= 0 && Math.random() < 0.78) {
+    cubs.push({ lane: Math.floor(Math.random()*3), progress: 0.01 });
+    cubCooldown = 55 + Math.floor(Math.random()*45);
+  }
+}
+
+// ── INPUT ──────────────────────────────────────────────────────────────────
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (gameState === 'dead') {
+    if (e.key === ' ' || e.key === 'Enter') startGame();
+    if (e.key === 'm' || e.key === 'M')     gameState = 'title';
+  }
+  if (gameState === 'title' && (e.key === ' ' || e.key === 'Enter')) startGame();
+  if (gameState === 'shop'  && (e.key === 'Escape' || e.key === 'Backspace')) { gameState = 'title'; }
+  if (gameState === 'playing') {
+    if (e.key === 'ArrowLeft'  && laneIndex > 0) { laneIndex--; targetX = LANE_POS[laneIndex]; }
+    if (e.key === 'ArrowRight' && laneIndex < 2) { laneIndex++; targetX = LANE_POS[laneIndex]; }
+    if (e.key === 'ArrowUp' && flipTimer === 0 && flipCooldown === 0) {
+      flipTimer = 1;
+      popups.push({ x: cheetahX, y: FLOOR_Y - 90, text: '🌀 FLIP!', life: 1 });
+      spawnSparkle(cheetahX, FLOOR_Y - 40);
+    }
+  }
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+
+// ── HELPERS ────────────────────────────────────────────────────────────────
+function cubicBez(p0, p1, p2, p3, t) {
+  const u = 1-t;
+  return u*u*u*p0 + 3*u*u*t*p1 + 3*u*t*t*p2 + t*t*t*p3;
+}
+
+// Draws a line segment with a spot dot on it (for leg detail)
+function legSeg(x1,y1,x2,y2,col,w) {
+  ctx.strokeStyle = col; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+
+// ── DRAW: CHEETAH (back view, realistic) ───────────────────────────────────
+function drawCheetahBody(x, y, skin, hot, pose) {
+  const tw   = Math.sin(Date.now()/210) * 10;
+  const col  = hot > 70
+    ? `hsl(${Math.max(8,32-hot*0.25)},82%,${Math.max(38,50-hot*0.12)}%)`
+    : skin.body;
+  const belly = skin.belly, spot = skin.spot, ring = skin.tailRing;
+
+  // ── SHADOW ──
+  ctx.fillStyle='rgba(0,0,0,0.22)';
+  ctx.beginPath(); ctx.ellipse(x,y+32,38,8,0,0,Math.PI*2); ctx.fill();
+  ctx.lineCap='round'; ctx.lineJoin='round';
+
+  // ── LEGS ──
+  if (pose===0) {
+    legSeg(x-16,y+16, x-36,y+24, col,9);
+    legSeg(x-36,y+24, x-48,y+40, col,8);
+    legSeg(x-48,y+40, x-52,y+51, ring,7);
+    ctx.fillStyle=ring; ctx.beginPath(); ctx.arc(x-48,y+40,4.5,0,Math.PI*2); ctx.fill();
+    legSeg(x+16,y+16, x+36,y+24, col,9);
+    legSeg(x+36,y+24, x+48,y+40, col,8);
+    legSeg(x+48,y+40, x+52,y+51, ring,7);
+    ctx.fillStyle=ring; ctx.beginPath(); ctx.arc(x+48,y+40,4.5,0,Math.PI*2); ctx.fill();
+    legSeg(x-10,y-8,  x-22,y+4,  col,7);
+    legSeg(x-22,y+4,  x-28,y+16, col,6);
+    legSeg(x-28,y+16, x-32,y+24, ring,5.5);
+    legSeg(x+10,y-8,  x+22,y+4,  col,7);
+    legSeg(x+22,y+4,  x+28,y+16, col,6);
+    legSeg(x+28,y+16, x+32,y+24, ring,5.5);
+    ctx.fillStyle=spot;
+    ctx.beginPath(); ctx.arc(x-28,y+8, 2.8,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x+28,y+8, 2.8,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x-40,y+28,3,  0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x+40,y+28,3,  0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x-20,y-2, 2.5,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x+20,y-2, 2.5,0,Math.PI*2); ctx.fill();
+  } else {
+    legSeg(x-16,y+18, x-22,y+34, col,9);
+    legSeg(x-22,y+34, x-20,y+48, col,8);
+    legSeg(x-20,y+48, x-24,y+54, ring,7);
+    legSeg(x+16,y+18, x+22,y+34, col,9);
+    legSeg(x+22,y+34, x+20,y+48, col,8);
+    legSeg(x+20,y+48, x+24,y+54, ring,7);
+    legSeg(x-9, y-6,  x-14,y+9,  col,7);
+    legSeg(x-14,y+9,  x-13,y+22, col,6);
+    legSeg(x-13,y+22, x-16,y+28, ring,5.5);
+    legSeg(x+9, y-6,  x+14,y+9,  col,7);
+    legSeg(x+14,y+9,  x+13,y+22, col,6);
+    legSeg(x+13,y+22, x+16,y+28, ring,5.5);
+    ctx.fillStyle=spot;
+    ctx.beginPath(); ctx.arc(x-18,y+30,2.8,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x+18,y+30,2.8,0,Math.PI*2); ctx.fill();
+  }
+
+  // ── HAUNCHES — wider, powerful ──
+  ctx.fillStyle=col;
+  ctx.beginPath();
+  ctx.moveTo(x-34,y+28);
+  ctx.bezierCurveTo(x-42,y+10, x-38,y-10, x-22,y-20);
+  ctx.bezierCurveTo(x-10,y-28, x+10,y-28, x+22,y-20);
+  ctx.bezierCurveTo(x+38,y-10, x+42,y+10, x+34,y+28);
+  ctx.bezierCurveTo(x+24,y+42, x-24,y+42, x-34,y+28);
+  ctx.fill();
+  // Dorsal light
+  const dG=ctx.createLinearGradient(x,y-28,x,y+40);
+  dG.addColorStop(0,'rgba(255,245,170,0.2)'); dG.addColorStop(0.3,'rgba(255,225,110,0.06)'); dG.addColorStop(1,'rgba(0,0,0,0.25)');
+  ctx.fillStyle=dG; ctx.beginPath();
+  ctx.moveTo(x-34,y+28); ctx.bezierCurveTo(x-42,y+10,x-38,y-10,x-22,y-20);
+  ctx.bezierCurveTo(x-10,y-28,x+10,y-28,x+22,y-20); ctx.bezierCurveTo(x+38,y-10,x+42,y+10,x+34,y+28);
+  ctx.bezierCurveTo(x+24,y+42,x-24,y+42,x-34,y+28); ctx.fill();
+  // Flank shadows (darker side edges)
+  const lF=ctx.createRadialGradient(x-40,y+10,2,x-20,y+10,28);
+  lF.addColorStop(0,'rgba(0,0,0,0.26)'); lF.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=lF; ctx.beginPath(); ctx.ellipse(x-28,y+12,22,24,0,0,Math.PI*2); ctx.fill();
+  const rF=ctx.createRadialGradient(x+40,y+10,2,x+20,y+10,28);
+  rF.addColorStop(0,'rgba(0,0,0,0.26)'); rF.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=rF; ctx.beginPath(); ctx.ellipse(x+28,y+12,22,24,0,0,Math.PI*2); ctx.fill();
+  // Gluteal highlights
+  const gL=ctx.createRadialGradient(x-13,y+15,0,x-13,y+15,22);
+  gL.addColorStop(0,'rgba(255,220,100,0.18)'); gL.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=gL; ctx.beginPath(); ctx.ellipse(x-13,y+13,18,15,0.2,0,Math.PI*2); ctx.fill();
+  const gR=ctx.createRadialGradient(x+13,y+13,0,x+13,y+13,20);
+  gR.addColorStop(0,'rgba(255,220,100,0.15)'); gR.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=gR; ctx.beginPath(); ctx.ellipse(x+13,y+11,16,13,-0.2,0,Math.PI*2); ctx.fill();
+  // Deep crease between haunches
+  ctx.fillStyle='rgba(0,0,0,0.2)';
+  ctx.beginPath(); ctx.ellipse(x,y+24,3.5,15,0,0,Math.PI*2); ctx.fill();
+
+  // ── BODY (deep chest, narrow waist) ──
+  ctx.fillStyle=col;
+  ctx.beginPath();
+  ctx.moveTo(x-24,y+12);
+  ctx.bezierCurveTo(x-28,y-8,  x-22,y-26, x-11,y-38);
+  ctx.bezierCurveTo(x-4, y-44, x+4, y-44, x+11,y-38);
+  ctx.bezierCurveTo(x+22,y-26, x+28,y-8,  x+24,y+12);
+  ctx.bezierCurveTo(x+19,y+20, x-19,y+20, x-24,y+12);
+  ctx.fill();
+  // Body shading
+  const bG=ctx.createLinearGradient(x+28,y-44,x-24,y+20);
+  bG.addColorStop(0,'rgba(255,240,140,0.15)'); bG.addColorStop(0.45,'rgba(255,220,100,0.04)'); bG.addColorStop(1,'rgba(0,0,0,0.22)');
+  ctx.fillStyle=bG; ctx.beginPath();
+  ctx.moveTo(x-24,y+12); ctx.bezierCurveTo(x-28,y-8,x-22,y-26,x-11,y-38);
+  ctx.bezierCurveTo(x-4,y-44,x+4,y-44,x+11,y-38); ctx.bezierCurveTo(x+22,y-26,x+28,y-8,x+24,y+12);
+  ctx.bezierCurveTo(x+19,y+20,x-19,y+20,x-24,y+12); ctx.fill();
+  // Cream belly
+  ctx.fillStyle=belly;
+  ctx.beginPath(); ctx.ellipse(x,y+13,6.5,18,0,0,Math.PI*2); ctx.fill();
+
+  // ── FUR TEXTURE — directional strokes, more visible ──
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x-24,y+12); ctx.bezierCurveTo(x-28,y-8,x-22,y-26,x-11,y-38);
+  ctx.bezierCurveTo(x-4,y-44,x+4,y-44,x+11,y-38); ctx.bezierCurveTo(x+22,y-26,x+28,y-8,x+24,y+12);
+  ctx.bezierCurveTo(x+19,y+20,x-19,y+20,x-24,y+12); ctx.clip();
+  ctx.lineWidth=0.9; ctx.lineCap='round';
+  for (let i=0;i<80;i++) {
+    const fx=x-25+(i*11.7)%50, fy=y-42+(i*8.3)%54;
+    const lean=(fx-x)*0.018+((i*0.38)%0.5-0.25);
+    const alpha=0.08+(i%5)*0.018;
+    ctx.strokeStyle=`rgba(0,0,0,${alpha})`;
+    ctx.beginPath(); ctx.moveTo(fx,fy); ctx.lineTo(fx+Math.sin(lean)*6,fy+Math.cos(lean)*6); ctx.stroke();
+  }
+  ctx.restore();
+
+  // Spine ridge
+  ctx.strokeStyle='rgba(20,8,0,0.3)'; ctx.lineWidth=3.5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(x,y-38); ctx.lineTo(x,y+26); ctx.stroke();
+  // Shoulder blades
+  ctx.fillStyle='rgba(0,0,0,0.1)';
+  ctx.beginPath(); ctx.ellipse(x-14,y-22,8,13,-0.28,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+14,y-22,8,13, 0.28,0,Math.PI*2); ctx.fill();
+
+  // ── SPOTS — organic, varied, irregular ──
+  ctx.fillStyle=spot;
+  if (skin.style==='king') {
+    for (const [dx,dy,r] of [
+      [-14,-36,5.5],[1,-39,5],[15,-34,5.5],
+      [-21,-22,6.5],[0,-26,7.5],[20,-20,6.5],
+      [-23,-7,6.5],[0,-11,8],[22,-7,6.5],
+      [-21,7,6],[0,4,7],[20,7,6],
+      [-15,20,5.5],[0,18,6],[14,20,5.5],
+      [-3,-31,3.5],[3,-31,3.5],[-3,-16,3.5],[3,-16,3.5],[-3,-2,3.2],[3,-2,3.2],
+    ]) {
+      const ry2=r*(0.85+(Math.abs(dx+dy*3)%4)*0.075);
+      ctx.beginPath(); ctx.ellipse(x+dx,y+dy,r,ry2,dx*0.04,0,Math.PI*2); ctx.fill();
+    }
+  } else {
+    // Common: [dx,dy,rx,ry,angle] — varied shapes, scattered
+    for (const [dx,dy,rx,ry,ang] of [
+      [-14,-42,4.2,3.5,0.2],  [2,-44,3.8,3.2,-0.1],  [16,-40,4.5,3.8,0.15],
+      [-21,-29,4.8,3.8,0.35], [-6,-30,5.2,4.2,0],    [9,-28,4.8,4,-0.2],  [22,-26,4.2,3.5,0.25],
+      [-24,-16,5,3.8,0.4],    [-8,-16,5.5,4.5,0.1],   [8,-15,5.5,4.8,-0.15],[23,-13,4.5,3.8,0.3],
+      [-23,-4,4.8,4,0.3],     [-7,-4,5.8,4.5,0.05],   [8,-2,5.5,4.5,-0.1], [23,-2,4.5,3.5,0.2],
+      [-22,10,5,4,0.35],      [-6,9,5.5,4.5,0.05],    [9,11,5.5,4,-0.2],   [22,10,4.8,3.8,0.25],
+      [-17,22,4.5,3.8,0.2],   [0,21,5,4,0],            [15,22,4.5,3.5,-0.15],
+      [-10,-22,3.2,2.8,0.6],  [13,-20,3.5,3,-0.3],    [15,6,3.2,2.8,0.4],  [-9,6,3.5,2.8,-0.4],
+    ]) {
+      ctx.beginPath(); ctx.ellipse(x+dx,y+dy,rx,ry,ang,0,Math.PI*2); ctx.fill();
+    }
+  }
+
+  // ── NECK ──
+  ctx.fillStyle=col;
+  ctx.beginPath();
+  ctx.moveTo(x-12,y-40);
+  ctx.bezierCurveTo(x-13,y-48,x-9,y-54,x-3,y-57);
+  ctx.bezierCurveTo(x+3,y-57,x+9,y-53,x+12,y-48);
+  ctx.lineTo(x+12,y-40); ctx.closePath(); ctx.fill();
+  // Neck shading
+  const nG=ctx.createLinearGradient(x+12,y-57,x-12,y-40);
+  nG.addColorStop(0,'rgba(255,230,120,0.13)'); nG.addColorStop(1,'rgba(0,0,0,0.2)');
+  ctx.fillStyle=nG; ctx.beginPath();
+  ctx.moveTo(x-12,y-40); ctx.bezierCurveTo(x-13,y-48,x-9,y-54,x-3,y-57);
+  ctx.bezierCurveTo(x+3,y-57,x+9,y-53,x+12,y-48); ctx.lineTo(x+12,y-40); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,0.12)'; ctx.lineWidth=0.8;
+  for (let i=0;i<7;i++) {
+    ctx.beginPath(); ctx.moveTo(x-9+i*3,y-41); ctx.lineTo(x-8+i*3,y-50); ctx.stroke();
+  }
+  ctx.fillStyle=spot;
+  ctx.beginPath(); ctx.ellipse(x-5,y-48,2.8,2.2,0.3,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+5,y-46,2.5,2,-0.2,0,Math.PI*2); ctx.fill();
+
+  // ── HEAD ──
+  ctx.fillStyle=col;
+  ctx.beginPath(); ctx.ellipse(x,y-62,12.5,10.5,0,0,Math.PI*2); ctx.fill();
+  // Head shading
+  const hG=ctx.createRadialGradient(x+3,y-66,2,x,y-62,15);
+  hG.addColorStop(0,'rgba(255,230,120,0.17)'); hG.addColorStop(1,'rgba(0,0,0,0.24)');
+  ctx.fillStyle=hG; ctx.beginPath(); ctx.ellipse(x,y-62,12.5,10.5,0,0,Math.PI*2); ctx.fill();
+  // Tearlines — cheetah's most distinctive facial markings
+  ctx.strokeStyle='rgba(8,2,0,0.84)'; ctx.lineWidth=2; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(x-5,y-65); ctx.bezierCurveTo(x-7,y-61,x-8,y-57,x-9,y-54); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x+5,y-65); ctx.bezierCurveTo(x+7,y-61,x+8,y-57,x+9,y-54); ctx.stroke();
+  // Nose
+  ctx.fillStyle='rgba(12,4,0,0.9)';
+  ctx.beginPath(); ctx.ellipse(x,y-56,3.5,2.2,0,0,Math.PI*2); ctx.fill();
+  // Head spots
+  ctx.fillStyle=spot;
+  for (const [dx,dy,r] of [[-7,-66,2.5],[6,-65,2.4],[0,-59,2.5],[-4,-70,2],[7,-71,1.8],[2,-72,1.6]]) {
+    ctx.beginPath(); ctx.arc(x+dx,y+dy,r,0,Math.PI*2); ctx.fill();
+  }
+
+  // ── EARS ──
+  ctx.fillStyle=col;
+  ctx.beginPath(); ctx.ellipse(x-12,y-72,5,7.5,-0.12,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+12,y-72,5,7.5, 0.12,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='#070200';
+  ctx.beginPath(); ctx.ellipse(x-12,y-73,3.2,5.5,-0.12,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+12,y-73,3.2,5.5, 0.12,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='rgba(235,218,178,0.75)';
+  ctx.beginPath(); ctx.ellipse(x-12,y-74,1.5,2.8,-0.12,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+12,y-74,1.5,2.8, 0.12,0,Math.PI*2); ctx.fill();
+
+  // ── TAIL ──
+  const tx0=x,    ty0=y+34;
+  const tx1=x+7+tw*0.45, ty1=y+16;
+  const tx2=x+16+tw*0.9, ty2=y-10;
+  const tx3=x+12+tw,     ty3=y-50;
+  ctx.strokeStyle=col; ctx.lineWidth=8.5;
+  ctx.beginPath(); ctx.moveTo(tx0,ty0); ctx.bezierCurveTo(tx1,ty1,tx2,ty2,tx3,ty3); ctx.stroke();
+  for (let i=0;i<10;i++) {
+    const t2=(i+0.5)/10;
+    const rx2=cubicBez(tx0,tx1,tx2,tx3,t2), ry2=cubicBez(ty0,ty1,ty2,ty3,t2);
+    ctx.fillStyle=i%2===0?ring:col;
+    ctx.beginPath(); ctx.arc(rx2,ry2,4.8,0,Math.PI*2); ctx.fill();
+  }
+  ctx.fillStyle=ring; ctx.beginPath(); ctx.arc(tx3,ty3,6,0,Math.PI*2); ctx.fill();
+
+  // ── HOT (panting) ──
+  if (hot>52) {
+    ctx.strokeStyle='#060200'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(x+12,y-56); ctx.lineTo(x+16,y-52); ctx.stroke();
+    if (hot>74) {
+      ctx.fillStyle='rgba(235,45,15,0.85)';
+      ctx.beginPath(); ctx.ellipse(x+16,y-51,5,3,0.4,0,Math.PI*2); ctx.fill();
+    }
+  }
+
+  // ── SPRINT LINES ──
+  if (isSprinting) {
+    ctx.strokeStyle='rgba(255,210,60,0.35)'; ctx.lineWidth=2;
+    for (let i=0;i<5;i++) {
+      const ly=y-14+i*13;
+      ctx.beginPath(); ctx.moveTo(x-36,ly); ctx.lineTo(x-60-i*5,ly); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x+36,ly); ctx.lineTo(x+60+i*5,ly); ctx.stroke();
+    }
+  }
+}
+
+function drawCheetah(x, y, hot) {
+  const skin = getSkin();
+
+  if (flipTimer > 0) {
+    const t      = flipTimer / FLIP_FRAMES;
+    const yOff   = -Math.sin(t * Math.PI) * 130;   // arc peak ~130px up
+    // Forward somersault: scale Y by cos → body flattens, goes upside-down, comes back
+    const scaleY = Math.cos(t * Math.PI * 2);
+
+    // Motion blur ghost trails (3 echoes fading behind the arc)
+    for (let i = 3; i >= 1; i--) {
+      const tt  = Math.max(0, t - i * 0.055);
+      const tyO = -Math.sin(tt * Math.PI) * 130;
+      const tsy = Math.cos(tt * Math.PI * 2);
+      if (Math.abs(tsy) < 0.02) continue;
+      ctx.save();
+      ctx.globalAlpha = 0.07 / i;
+      ctx.translate(x, y + tyO);
+      ctx.scale(1, tsy);
+      drawCheetahBody(0, 0, skin, hot, poseFrame);
+      ctx.restore();
+    }
+
+    // Main flipping body
+    if (Math.abs(scaleY) >= 0.02) {
+      ctx.save();
+      ctx.translate(x, y + yOff);
+      ctx.scale(1, scaleY);
+      drawCheetahBody(0, 0, skin, hot, poseFrame);
+      ctx.restore();
+    }
+
+    // Sonic-style speed ring at the apex of the flip
+    if (t > 0.3 && t < 0.7) {
+      const ringAlpha = Math.sin((t - 0.3) / 0.4 * Math.PI) * 0.5;
+      ctx.strokeStyle = `rgba(255,230,80,${ringAlpha})`;
+      ctx.lineWidth = 2.5;
+      const ringR = 28 + (t - 0.5) * 40;
+      ctx.beginPath(); ctx.arc(x, y + yOff, ringR, 0, Math.PI*2); ctx.stroke();
+    }
+  } else {
+    drawCheetahBody(x, y, skin, hot, poseFrame);
+  }
+}
+
+
+
+
+// ── DRAW: TRUCK (front view, perspective-scaled) ───────────────────────────
+function drawTruck(x, y, s) {
+  // Body
+  ctx.fillStyle = '#8a0000';
+  ctx.beginPath(); ctx.roundRect(x-28*s, y-38*s, 56*s, 65*s, 5*s); ctx.fill();
+  ctx.fillStyle = '#aa1818';
+  ctx.beginPath(); ctx.roundRect(x-24*s, y-35*s, 48*s, 12*s, 3*s); ctx.fill();
+
+  // Windshield
+  ctx.fillStyle = '#1a2838';
+  ctx.beginPath(); ctx.roundRect(x-18*s, y-32*s, 36*s, 20*s, 3*s); ctx.fill();
+  ctx.fillStyle = 'rgba(160,210,255,0.1)';
+  ctx.beginPath(); ctx.roundRect(x-16*s, y-30*s, 14*s, 14*s, 2*s); ctx.fill();
+
+  // POACHER bar
+  ctx.fillStyle = '#cc0000';
+  ctx.beginPath(); ctx.roundRect(x-20*s, y-10*s, 40*s, 13*s, 3*s); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${Math.max(5, Math.round(9*s))}px Segoe UI`;
+  ctx.textAlign = 'center';
+  ctx.fillText('POACHER', x, y+1*s);
+
+  // Grille
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.roundRect(x-16*s, y+5*s, 32*s, 14*s, 2*s); ctx.fill();
+  ctx.strokeStyle = '#444'; ctx.lineWidth = 1*s;
+  for (let gx = x-13*s; gx < x+13*s; gx += 5*s) {
+    ctx.beginPath(); ctx.moveTo(gx, y+5*s); ctx.lineTo(gx, y+19*s); ctx.stroke();
+  }
+
+  // Headlights
+  ctx.fillStyle = '#ffe044';
+  ctx.beginPath(); ctx.ellipse(x-20*s, y+22*s, 6*s, 5*s, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+20*s, y+22*s, 6*s, 5*s, 0, 0, Math.PI*2); ctx.fill();
+  // Headlight glow
+  if (s > 0.5) {
+    const glL = ctx.createRadialGradient(x-20*s, y+22*s, 0, x-20*s, y+22*s, 18*s);
+    glL.addColorStop(0, 'rgba(255,230,100,0.35)');
+    glL.addColorStop(1, 'rgba(255,200,0,0)');
+    ctx.fillStyle = glL;
+    ctx.beginPath(); ctx.arc(x-20*s, y+22*s, 18*s, 0, Math.PI*2); ctx.fill();
+    const glR = ctx.createRadialGradient(x+20*s, y+22*s, 0, x+20*s, y+22*s, 18*s);
+    glR.addColorStop(0, 'rgba(255,230,100,0.35)'); glR.addColorStop(1, 'rgba(255,200,0,0)');
+    ctx.fillStyle = glR;
+    ctx.beginPath(); ctx.arc(x+20*s, y+22*s, 18*s, 0, Math.PI*2); ctx.fill();
+  }
+
+  // Bumper
+  ctx.fillStyle = '#444';
+  ctx.beginPath(); ctx.roundRect(x-28*s, y+26*s, 56*s, 8*s, 3*s); ctx.fill();
+
+  // Wheels
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(x-22*s, y+35*s, 9*s, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+22*s, y+35*s, 9*s, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#3a3a3a';
+  ctx.beginPath(); ctx.arc(x-22*s, y+35*s, 4.5*s, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+22*s, y+35*s, 4.5*s, 0, Math.PI*2); ctx.fill();
+}
+
+// ── DRAW: FENCE (head-on view, perspective-scaled) ─────────────────────────
+function drawFence(x, y, s) {
+  const posts = [x-28*s, x, x+28*s];
+  for (const px of posts) {
+    ctx.fillStyle = '#4a3006';
+    ctx.fillRect(px-4*s, y-36*s, 8*s, 74*s);
+    ctx.fillStyle = '#7a5214';
+    ctx.fillRect(px-2*s, y-36*s, 3*s, 74*s);
+    // Pointed top
+    ctx.fillStyle = '#4a3006';
+    ctx.beginPath(); ctx.moveTo(px-4*s, y-36*s); ctx.lineTo(px, y-46*s); ctx.lineTo(px+4*s, y-36*s); ctx.fill();
+  }
+  for (const wy of [y-22*s, y-2*s, y+20*s]) {
+    ctx.strokeStyle = '#9e8a52'; ctx.lineWidth = 3*s;
+    ctx.beginPath(); ctx.moveTo(x-32*s, wy); ctx.lineTo(x+32*s, wy); ctx.stroke();
+    ctx.strokeStyle = '#ccc'; ctx.lineWidth = 1*s;
+    for (let bx = x-28*s; bx <= x+28*s; bx += 8*s) {
+      ctx.beginPath();
+      ctx.moveTo(bx-3*s, wy-3*s); ctx.lineTo(bx+3*s, wy+3*s);
+      ctx.moveTo(bx+3*s, wy-3*s); ctx.lineTo(bx-3*s, wy+3*s);
+      ctx.stroke();
+    }
+  }
+  // Warning sign
+  ctx.fillStyle = '#ffcc00';
+  ctx.beginPath(); ctx.roundRect(x-12*s, y-14*s, 24*s, 17*s, 2*s); ctx.fill();
+  ctx.fillStyle = '#000';
+  ctx.font = `bold ${Math.round(11*s)}px Segoe UI`;
+  ctx.textAlign = 'center';
+  ctx.fillText('⚡', x, y+2*s);
+}
+
+// ── DRAW: CUB (perspective-scaled) ────────────────────────────────────────
+function drawCubObj(x, y, s) {
+  const gr = ctx.createRadialGradient(x, y, 0, x, y, 30*s);
+  gr.addColorStop(0, 'rgba(255,220,60,0.5)'); gr.addColorStop(1, 'rgba(255,180,0,0)');
+  ctx.fillStyle = gr;
+  ctx.beginPath(); ctx.arc(x, y, 30*s, 0, Math.PI*2); ctx.fill();
+
+  ctx.fillStyle = '#e8b030';
+  // Body
+  ctx.beginPath(); ctx.ellipse(x, y, 14*s, 9*s, 0, 0, Math.PI*2); ctx.fill();
+  // Head
+  ctx.beginPath(); ctx.ellipse(x+14*s, y-4*s, 9*s, 7*s, 0.2, 0, Math.PI*2); ctx.fill();
+  // Spots
+  ctx.fillStyle = 'rgba(40,10,0,0.7)';
+  for (const [dx,dy,r] of [[-4*s,-3*s,2.2*s],[3*s,-4*s,2*s],[8*s,-2*s,1.8*s],[-8*s,1*s,2*s],[1*s,3*s,2*s]]) {
+    ctx.beginPath(); ctx.arc(x+dx, y+dy, r, 0, Math.PI*2); ctx.fill();
+  }
+  // Eye
+  ctx.fillStyle = '#1a0800';
+  ctx.beginPath(); ctx.arc(x+16*s, y-6*s, 1.8*s, 0, Math.PI*2); ctx.fill();
+  // Tear mark
+  ctx.strokeStyle = '#1a0800'; ctx.lineWidth = 0.8*s;
+  ctx.beginPath(); ctx.moveTo(x+16*s, y-5*s); ctx.lineTo(x+14*s, y-1*s); ctx.stroke();
+  // Ear
+  ctx.fillStyle = '#e8b030';
+  ctx.beginPath(); ctx.moveTo(x+10*s, y-9*s); ctx.lineTo(x+8*s, y-15*s); ctx.lineTo(x+15*s, y-10*s); ctx.closePath(); ctx.fill();
+  // Tail
+  ctx.strokeStyle = '#c89020'; ctx.lineWidth = 3*s;
+  ctx.beginPath(); ctx.moveTo(x-14*s, y); ctx.quadraticCurveTo(x-22*s, y-8*s, x-24*s, y-16*s); ctx.stroke();
+}
+
+// ── DRAW: BACKGROUND ───────────────────────────────────────────────────────
+let groundOffset = 0;
+
+// ── BIOME SYSTEM ──────────────────────────────────────────────────────────
+// 0=savanna (score<500), 1=farmland (500-1200), 2=road (1200+)
+// blend = 0-1 during 150-score transition into next biome
+function getBiome() {
+  if (score < 500)  return { id:0, blend:0 };
+  if (score < 650)  return { id:0, blend:(score-500)/150 };
+  if (score < 1200) return { id:1, blend:0 };
+  if (score < 1350) return { id:1, blend:(score-1200)/150 };
+  return { id:2, blend:0 };
+}
+function lerp(a,b,t){ return a+(b-a)*t; }
+
+function drawBackground() {
+  const now = Date.now();
+  const { id: bm, blend: bt } = getBiome();
+
+  // ── SKY ───────────────────────────────────────────────────────────────
+  // Savanna = warm sunset, Farmland = midday blue, Road = grey dusk
+  const SKY = [
+    // [top, upper, mid, lower, horizon]
+    ['#2a0a00','#6e1800','#c84a00','#e87820','#ffd050'],
+    ['#0a1e50','#1a4898','#3a7ac8','#7ab4e8','#c8e8ff'],
+    ['#0c0c18','#181828','#2a2e40','#50607a','#8090a8'],
+  ];
+  const fromSky = SKY[bm], toSky = SKY[Math.min(2, bm+1)];
+  const sky = ctx.createLinearGradient(0, 0, 0, VP.y + 20);
+  const sBlend = bt;
+  for (let i=0; i<5; i++) {
+    const stops = [0, 0.18, 0.45, 0.72, 1];
+    // parse hex to rgb, blend, re-stringify
+    const fc = fromSky[i], tc = toSky[i];
+    const r1=parseInt(fc.slice(1,3),16), g1=parseInt(fc.slice(3,5),16), b1=parseInt(fc.slice(5,7),16);
+    const r2=parseInt(tc.slice(1,3),16), g2=parseInt(tc.slice(3,5),16), b2=parseInt(tc.slice(5,7),16);
+    const rr=Math.round(lerp(r1,r2,sBlend)), rg=Math.round(lerp(g1,g2,sBlend)), rb=Math.round(lerp(b1,b2,sBlend));
+    sky.addColorStop(stops[i], `rgb(${rr},${rg},${rb})`);
+  }
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, 480, VP.y + 20);
+
+  // Atmospheric haze
+  const hazeA = bm === 0 ? 0.35 : bm === 1 ? 0.15 : 0.08;
+  const hazeC = bm === 0 ? '255,200,80' : bm === 1 ? '180,220,255' : '140,160,180';
+  const haze = ctx.createLinearGradient(0, VP.y-60, 0, VP.y+10);
+  haze.addColorStop(0, `rgba(${hazeC},0)`);
+  haze.addColorStop(1, `rgba(${hazeC},${lerp(0, hazeA, 1-bt)})`);
+  ctx.fillStyle = haze; ctx.fillRect(0, VP.y-60, 480, 70);
+
+  // ── SAVANNA elements (fade out after biome 0) ─────────────────────────
+  if (bm === 0) {
+    ctx.save(); ctx.globalAlpha = 1 - bt;
+
+    // Wispy cirrus clouds
+    ctx.strokeStyle = 'rgba(255,200,120,0.1)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (const [cx2,cy2,cw2,ch2] of [[20,28,180,22],[60,52,140,18],[200,18,220,14],[300,38,140,16],[380,24,90,12]]) {
+      ctx.beginPath(); ctx.moveTo(cx2,cy2);
+      ctx.bezierCurveTo(cx2+cw2*0.3,cy2-ch2, cx2+cw2*0.6,cy2-ch2*0.5, cx2+cw2,cy2); ctx.stroke();
+    }
+    // Sunset clouds
+    for (const p of [{x:78,y:64,rx:60,ry:18,t:'rgba(255,160,60,0.22)',b:'rgba(80,20,0,0.15)'},{x:282,y:48,rx:48,ry:15,t:'rgba(255,180,80,0.18)',b:'rgba(70,16,0,0.12)'},{x:418,y:78,rx:52,ry:16,t:'rgba(255,150,40,0.2)',b:'rgba(60,14,0,0.13)'}]) {
+      ctx.fillStyle=p.b; ctx.beginPath(); ctx.ellipse(p.x,p.y+p.ry*0.5,p.rx,p.ry*0.7,0,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle=p.t; ctx.beginPath(); ctx.ellipse(p.x,p.y,p.rx,p.ry,0,0,Math.PI*2); ctx.fill();
+    }
+    // Sun
+    const sX=388,sY=62;
+    for (let r=4;r>=0;r--) {
+      const gr=ctx.createRadialGradient(sX,sY,0,sX,sY,28+r*22);
+      gr.addColorStop(0,r===0?'rgba(255,255,200,1)':'rgba(255,220,80,0)');
+      gr.addColorStop(0.3,r===0?'rgba(255,240,160,0.9)':`rgba(255,${180-r*20},${20-r*4},${0.18-r*0.03})`);
+      gr.addColorStop(1,'rgba(255,120,0,0)'); ctx.fillStyle=gr;
+      ctx.fillRect(sX-(28+r*22),sY-(28+r*22),(28+r*22)*2,(28+r*22)*2);
+    }
+    ctx.fillStyle='#fff8c0'; ctx.beginPath(); ctx.arc(sX,sY,30,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='#fffce0'; ctx.beginPath(); ctx.arc(sX,sY,22,0,Math.PI*2); ctx.fill();
+    // Mountains
+    for (const [col,y0,pts] of [
+      ['rgba(60,18,0,0.2)',158,[[50,118],[110,148],[170,128],[230,108],[290,138],[370,122],[415,112],[450,132],[480,126]]],
+      ['rgba(75,22,0,0.32)',170,[[55,144],[115,162],[175,148],[230,134],[285,156],[355,142],[410,130],[450,148],[480,140]]],
+      ['rgba(55,14,0,0.48)',178,[[48,158],[95,170],[148,162],[200,154],[258,168],[310,160],[370,152],[430,166],[480,158]]],
+    ]) {
+      ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(0,y0);
+      for (let i=0;i<pts.length-1;i+=2) ctx.bezierCurveTo(pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1],i+2<pts.length?pts[i+2][0]:480,i+2<pts.length?pts[i+2][1]:y0);
+      ctx.lineTo(480,VP.y); ctx.lineTo(0,VP.y); ctx.fill();
+    }
+    drawGiraffeHorizon(52,VP.y-2,0.37); drawGiraffeHorizon(424,VP.y-5,0.31);
+    drawAcaciaHorizon(136,VP.y+3,0.56); drawAcaciaHorizon(328,VP.y-1,0.49);
+    drawAcaciaHorizon(18,VP.y+4,0.41);  drawAcaciaHorizon(462,VP.y+3,0.38);
+
+    ctx.restore();
+  }
+
+  // ── FARMLAND elements ──────────────────────────────────────────────────
+  if (bm === 1 || (bm === 0 && bt > 0)) {
+    const fa = bm === 1 ? 1 : bt;
+    ctx.save(); ctx.globalAlpha = fa;
+    // White cumulus clouds
+    for (const [cx,cy,cr] of [[80,40,28],[200,28,22],[340,50,32],[430,34,20],[140,62,16]]) {
+      ctx.fillStyle='rgba(255,255,255,0.55)';
+      ctx.beginPath(); ctx.ellipse(cx,cy,cr,cr*0.55,0,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx-cr*0.35,cy+4,cr*0.6,cr*0.4,0,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx+cr*0.38,cy+3,cr*0.5,cr*0.38,0,0,Math.PI*2); ctx.fill();
+    }
+    // Rolling green hills at horizon
+    ctx.fillStyle='rgba(40,80,20,0.55)';
+    ctx.beginPath(); ctx.moveTo(0,VP.y);
+    ctx.bezierCurveTo(80,VP.y-30,160,VP.y-18,240,VP.y-28);
+    ctx.bezierCurveTo(320,VP.y-38,400,VP.y-22,480,VP.y-32);
+    ctx.lineTo(480,VP.y); ctx.fill();
+    ctx.fillStyle='rgba(60,110,25,0.38)';
+    ctx.beginPath(); ctx.moveTo(0,VP.y);
+    ctx.bezierCurveTo(60,VP.y-14,130,VP.y-8,200,VP.y-16);
+    ctx.bezierCurveTo(280,VP.y-24,380,VP.y-10,480,VP.y-18);
+    ctx.lineTo(480,VP.y); ctx.fill();
+    // Sun (higher, cooler, white)
+    const fx=90,fy=38;
+    const fg=ctx.createRadialGradient(fx,fy,0,fx,fy,60);
+    fg.addColorStop(0,'rgba(255,255,240,0.9)'); fg.addColorStop(1,'rgba(180,220,255,0)');
+    ctx.fillStyle=fg; ctx.fillRect(fx-60,fy-60,120,120);
+    ctx.fillStyle='rgba(255,255,230,0.95)'; ctx.beginPath(); ctx.arc(fx,fy,18,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+
+  // ── ROAD elements ──────────────────────────────────────────────────────
+  if (bm === 2 || (bm === 1 && bt > 0)) {
+    const ra = bm === 2 ? 1 : bt;
+    ctx.save(); ctx.globalAlpha = ra;
+    // Overcast clouds (dark grey)
+    for (const [cx,cy,cr] of [[60,35,40],[190,22,30],[310,40,36],[420,28,26],[130,55,20]]) {
+      ctx.fillStyle='rgba(60,70,85,0.7)';
+      ctx.beginPath(); ctx.ellipse(cx,cy,cr,cr*0.45,0,0,Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx-cr*0.4,cy+5,cr*0.6,cr*0.35,0,0,Math.PI*2); ctx.fill();
+    }
+    // City/warehouse silhouettes at horizon
+    ctx.fillStyle='rgba(30,34,44,0.75)';
+    for (const [bx2,by2,bw2,bh2] of [[0,VP.y-45,40,45],[38,VP.y-30,55,30],[90,VP.y-55,35,55],[122,VP.y-25,48,25],[320,VP.y-40,50,40],[368,VP.y-60,32,60],[398,VP.y-35,45,35],[440,VP.y-48,40,48]]) {
+      ctx.fillRect(bx2,by2,bw2,bh2);
+    }
+    // Utility pole
+    ctx.strokeStyle='rgba(30,30,30,0.6)'; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(38,VP.y); ctx.lineTo(38,VP.y-70); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(20,VP.y-62); ctx.lineTo(56,VP.y-62); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(440,VP.y); ctx.lineTo(440,VP.y-60); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(424,VP.y-52); ctx.lineTo(456,VP.y-52); ctx.stroke();
+    ctx.restore();
+  }
+
+  // ── GROUND ─────────────────────────────────────────────────────────────
+  // Savanna: red-orange, Farmland: green-brown, Road: asphalt grey
+  const GND = [
+    [['#d08038','#b86820','#9a5010','#7a3c08','#4a1e02'], 'rgba(180,90,20,0.13)'],
+    [['#8ab040','#6a8828','#4a6010','#304008','#182004'], 'rgba(80,140,20,0.1)'],
+    [['#606878','#484e58','#383c44','#282c32','#181c20'], 'rgba(60,70,80,0.18)'],
+  ];
+  const gFrom = GND[bm], gTo = GND[Math.min(2,bm+1)];
+  const grd = ctx.createLinearGradient(0,VP.y,0,640);
+  const gStops = [0,0.12,0.38,0.65,1];
+  for (let i=0;i<5;i++) {
+    const fc=gFrom[0][i], tc=gTo[0][i];
+    const r1=parseInt(fc.slice(1,3),16),g1=parseInt(fc.slice(3,5),16),b1=parseInt(fc.slice(5,7),16);
+    const r2=parseInt(tc.slice(1,3),16),g2=parseInt(tc.slice(3,5),16),b2=parseInt(tc.slice(5,7),16);
+    grd.addColorStop(gStops[i],`rgb(${Math.round(lerp(r1,r2,bt))},${Math.round(lerp(g1,g2,bt))},${Math.round(lerp(b1,b2,bt))})`);
+  }
+  ctx.fillStyle=grd; ctx.beginPath();
+  ctx.moveTo(0,640); ctx.lineTo(480,640); ctx.lineTo(480,VP.y); ctx.lineTo(0,VP.y); ctx.fill();
+
+  // Ground texture (biome-appropriate)
+  for (let i=0;i<24;i++) {
+    const px=(i*138.7+15)%468, py=VP.y+22+(i*77.3)%(640-VP.y-30), pr2=7+(i*29.1)%20;
+    const tc = bm===0 ? (i%4===0?'rgba(180,90,20,0.13)':i%4===1?'rgba(60,20,0,0.1)':'rgba(200,120,40,0.07)')
+             : bm===1 ? (i%4===0?'rgba(100,160,20,0.12)':i%4===1?'rgba(40,60,10,0.09)':'rgba(140,200,30,0.06)')
+             :          (i%4===0?'rgba(50,60,70,0.15)':i%4===1?'rgba(30,35,40,0.12)':'rgba(70,80,90,0.08)');
+    ctx.fillStyle=tc; ctx.beginPath(); ctx.ellipse(px,py,pr2,pr2*0.5,(i*0.4)%Math.PI,0,Math.PI*2); ctx.fill();
+  }
+
+  // Road markings (biome 2)
+  if (bm === 2 || (bm === 1 && bt > 0)) {
+    ctx.save(); ctx.globalAlpha = bm===2 ? 1 : bt;
+    ctx.strokeStyle='rgba(220,220,200,0.55)'; ctx.lineWidth=2; ctx.setLineDash([18,22]);
+    for (const lx of LANE_POS) {
+      ctx.beginPath(); ctx.moveTo(VP.x,VP.y); ctx.lineTo(lx,FLOOR_Y+22); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Grass tufts (savanna/farmland only)
+  if (bm < 2 || bt < 1) {
+    const gAlpha = bm===2 ? 1-bt : 1;
+    ctx.save(); ctx.globalAlpha=gAlpha; ctx.lineCap='round';
+    for (let i=0;i<44;i++) {
+      const rawT=((i/44)+groundOffset*1.25)%1;
+      const lx=(i*112.3+30)%420+30;
+      const {x,y:gy,s}=proj(lx,rawT*0.88+0.12);
+      if (gy<VP.y+8||gy>FLOOR_Y+50) continue;
+      const alpha=Math.min(0.7,s*0.85);
+      const isFarm = bm===1||(bm===0&&bt>0.5);
+      const r=isFarm?80+Math.round(40*rawT):138+Math.round(45*rawT);
+      const g=isFarm?120+Math.round(50*rawT):98+Math.round(28*rawT);
+      const b=isFarm?20+Math.round(10*rawT):18+Math.round(12*rawT);
+      ctx.strokeStyle=`rgba(${r},${g},${b},${alpha})`; ctx.lineWidth=Math.max(0.5,1.4*s);
+      for (let j=0;j<3;j++) {
+        const jx=x+(j-1)*4.5*s, len=(5+(i*3+j*7)%9)*s, lean=(-0.55+j*0.55);
+        ctx.beginPath(); ctx.moveTo(jx,gy+1.5*s);
+        ctx.lineTo(jx+Math.sin(lean)*len,gy+1.5*s-Math.cos(lean)*len); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Heat shimmer (savanna only)
+  if (bm===0) {
+    const shimmerT=Math.sin(now/200)*0.5+0.5, shimmerT2=Math.sin(now/150+1.2)*0.5+0.5;
+    const shimmer=ctx.createLinearGradient(0,VP.y-6,0,VP.y+32);
+    shimmer.addColorStop(0,'rgba(255,200,80,0)');
+    shimmer.addColorStop(0.35,`rgba(255,210,90,${0.25*shimmerT*(1-bt)})`);
+    shimmer.addColorStop(0.65,`rgba(255,190,60,${0.18*shimmerT2*(1-bt)})`);
+    shimmer.addColorStop(1,'rgba(255,150,30,0)');
+    ctx.fillStyle=shimmer; ctx.fillRect(0,VP.y-6,480,38);
+  }
+
+  // ── LANE LINES ─────────────────────────────────────────────────────────
+  const laneCol = bm===2 ? 'rgba(60,70,80,0.5)' : 'rgba(50,22,2,0.5)';
+  ctx.strokeStyle=laneCol; ctx.lineWidth=1.5; ctx.lineCap='butt'; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(VP.x,VP.y); ctx.lineTo(-65,640); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(VP.x,VP.y); ctx.lineTo(545,640); ctx.stroke();
+  for (const lx of LANE_POS) {
+    ctx.beginPath(); ctx.moveTo(VP.x,VP.y); ctx.lineTo(lx,FLOOR_Y+22); ctx.stroke();
+  }
+  // Depth stripes
+  const stripeCol = bm===2 ? 'rgba(50,60,70,0.2)' : 'rgba(40,18,2,0.18)';
+  ctx.strokeStyle=stripeCol; ctx.lineWidth=1;
+  for (let i=0;i<16;i++) {
+    const raw=((i/16)+groundOffset)%1, t2=Math.pow(raw,1.9);
+    const gy2=VP.y+(FLOOR_Y+12-VP.y)*t2;
+    if (gy2<=VP.y||gy2>=640) continue;
+    const hw=VP.x*raw*1.15;
+    ctx.beginPath(); ctx.moveTo(VP.x-hw,gy2); ctx.lineTo(VP.x+hw,gy2); ctx.stroke();
+  }
+
+  // ── SIDE ENVIRONMENT ───────────────────────────────────────────────────
+  for (const env of sideEnv) {
+    const {x,y:ey,s}=proj(env.sx<0?-25:505,env.progress);
+    const ex=env.sx<0?Math.max(-10,x-38):Math.min(490,x+38);
+    if (bm===0) {
+      // Savanna: acacias and bushes
+      if (env.type==='tree') drawAcaciaHorizon(ex,ey,s*1.35);
+      else {
+        ctx.fillStyle=`rgba(55,70,18,${0.55*s})`; ctx.beginPath(); ctx.ellipse(ex,ey,22*s,10*s,0,0,Math.PI*2); ctx.fill();
+        ctx.fillStyle=`rgba(75,95,22,${0.45*s})`; ctx.beginPath(); ctx.ellipse(ex-5*s,ey-4*s,14*s,7*s,-0.2,0,Math.PI*2); ctx.fill();
+      }
+    } else if (bm===1) {
+      // Farmland: wooden fence posts + crop rows
+      ctx.fillStyle=`rgba(100,65,20,${0.8*s})`;
+      ctx.fillRect(ex-3*s,ey-28*s,6*s,28*s);
+      ctx.fillRect(ex-14*s,ey-20*s,28*s,3*s);
+      ctx.fillRect(ex-14*s,ey-12*s,28*s,2.5*s);
+    } else {
+      // Road: chain-link fence posts + concrete barrier
+      ctx.fillStyle=`rgba(80,90,100,${0.7*s})`;
+      ctx.fillRect(ex-2.5*s,ey-30*s,5*s,30*s);
+      ctx.strokeStyle=`rgba(120,130,140,${0.4*s})`; ctx.lineWidth=1*s;
+      for (let fy=ey-28*s;fy<ey;fy+=5*s) {
+        ctx.beginPath(); ctx.moveTo(ex-12*s,fy); ctx.lineTo(ex+12*s,fy+4*s); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ex+12*s,fy); ctx.lineTo(ex-12*s,fy+4*s); ctx.stroke();
+      }
+    }
+  }
+}
+
+function drawGiraffeHorizon(x, y, s) {
+  ctx.fillStyle = 'rgba(45,18,0,0.35)';
+  ctx.beginPath(); ctx.ellipse(x, y, 9*s, 12*s, 0, 0, Math.PI*2); ctx.fill();
+  ctx.fillRect(x-2.5*s, y-30*s, 5*s, 22*s);
+  ctx.beginPath(); ctx.ellipse(x+2*s, y-36*s, 5*s, 6*s, 0.3, 0, Math.PI*2); ctx.fill();
+  ctx.fillRect(x-1*s, y-42*s, 2*s, 5*s);
+  ctx.fillRect(x+3*s, y-41*s, 2*s, 4.5*s);
+  for (const lx of [-7, -2, 2, 7]) ctx.fillRect(x+lx*s, y+10*s, 2*s, 15*s);
+}
+
+function drawAcaciaHorizon(x, y, s) {
+  // Trunk — tapered, dark brown
+  ctx.fillStyle = '#1e0e02';
+  ctx.beginPath();
+  ctx.moveTo(x - 2.5*s, y + 38*s);
+  ctx.lineTo(x - 3.5*s, y + 12*s);
+  ctx.lineTo(x + 3.5*s, y + 12*s);
+  ctx.lineTo(x + 2.5*s, y + 38*s);
+  ctx.fill();
+  // Trunk highlight
+  ctx.fillStyle = 'rgba(80,40,8,0.4)';
+  ctx.beginPath();
+  ctx.moveTo(x - 0.5*s, y + 36*s);
+  ctx.lineTo(x - 1*s, y + 13*s);
+  ctx.lineTo(x + 1*s, y + 13*s);
+  ctx.lineTo(x + 0.5*s, y + 36*s);
+  ctx.fill();
+
+  // Branch arms
+  ctx.strokeStyle = '#1e0e02'; ctx.lineWidth = 2.2*s; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x, y+10*s); ctx.lineTo(x-20*s, y-2*s); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y+10*s); ctx.lineTo(x+18*s, y-5*s); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y+10*s); ctx.lineTo(x-6*s,  y-8*s); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x, y+10*s); ctx.lineTo(x+10*s, y-10*s); ctx.stroke();
+
+  // Canopy — multiple overlapping ellipses for volume (lit from top-right)
+  // Underside shadow
+  ctx.fillStyle = 'rgba(10,20,2,0.45)';
+  ctx.beginPath(); ctx.ellipse(x, y+1*s, 34*s, 8*s, 0, 0, Math.PI*2); ctx.fill();
+  // Main canopy layers
+  const layers = [
+    { dx:0,  dy:-4*s, rx:34*s, ry:10*s, c:'#122402' },
+    { dx:-8*s,dy:-3*s,rx:22*s, ry:8*s,  c:'#193006' },
+    { dx:10*s,dy:-5*s,rx:20*s, ry:7*s,  c:'#1a3208' },
+    { dx:-2*s,dy:-9*s,rx:28*s, ry:9*s,  c:'#1e3a08' },
+    { dx:4*s, dy:-12*s,rx:18*s,ry:7*s,  c:'#224010' },
+    // Lit top
+    { dx:-4*s,dy:-13*s,rx:14*s,ry:5*s,  c:'#2a5010' },
+    { dx:8*s, dy:-14*s,rx:11*s,ry:4.5*s,c:'#305818' },
+  ];
+  for (const l of layers) {
+    ctx.fillStyle = l.c;
+    ctx.beginPath(); ctx.ellipse(x+l.dx, y+l.dy, l.rx, l.ry, 0, 0, Math.PI*2); ctx.fill();
+  }
+  // Canopy sunlit edge highlight (top-right)
+  ctx.fillStyle = 'rgba(60,80,12,0.35)';
+  ctx.beginPath(); ctx.ellipse(x+12*s, y-14*s, 16*s, 6*s, -0.3, 0, Math.PI*2); ctx.fill();
+}
+
+// ── DRAW: HUD ──────────────────────────────────────────────────────────────
+function drawHUD() {
+  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  ctx.beginPath(); ctx.roundRect(8, 8, 195, 72, 7); ctx.fill();
+  ctx.fillStyle = '#f5c030'; ctx.font = 'bold 18px Segoe UI'; ctx.textAlign = 'left';
+  ctx.fillText(`${score}m`, 18, 32);
+  ctx.fillStyle = '#e0901a'; ctx.font = '13px Segoe UI';
+  ctx.fillText(`🐾 Cubs saved: ${cubsSaved}`, 18, 54);
+  ctx.fillStyle = '#ffd700'; ctx.font = '13px Segoe UI';
+  ctx.fillText(`🪙 ${coins} coins`, 18, 72);
+
+  // Heat bar
+  const bx = 277, bY = 10, bW = 195, bH = 28;
+  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  ctx.beginPath(); ctx.roundRect(bx, bY, bW, bH, 7); ctx.fill();
+  const fill = (heat/100)*(bW-8);
+  ctx.fillStyle = `hsl(${Math.max(0, 55-heat*0.56)},94%,46%)`;
+  ctx.beginPath(); ctx.roundRect(bx+4, bY+4, Math.max(0,fill), bH-8, 4); ctx.fill();
+  if (heat > 78 && Math.random() > 0.5) {
+    ctx.fillStyle = 'rgba(255,60,0,0.2)';
+    ctx.beginPath(); ctx.roundRect(bx, bY, bW, bH, 7); ctx.fill();
+  }
+  ctx.fillStyle = heat > 60 ? '#ff5533' : '#f5c030';
+  ctx.font = 'bold 13px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText(`🌡 HEAT ${Math.round(heat)}%`, bx+bW/2, bY+19);
+
+  // Flip cooldown bar (below heat bar)
+  const flipReady = flipTimer === 0 && flipCooldown === 0;
+  ctx.fillStyle = 'rgba(0,0,0,0.52)';
+  ctx.beginPath(); ctx.roundRect(277, 42, 195, 22, 5); ctx.fill();
+  if (flipTimer > 0) {
+    // Actively flipping — full green bar
+    ctx.fillStyle = '#80ff40';
+    ctx.beginPath(); ctx.roundRect(281, 46, 187, 14, 3); ctx.fill();
+  } else if (flipCooldown > 0) {
+    // Cooling down — bar fills left to right as it recovers
+    const pct = 1 - flipCooldown / FLIP_COOLDOWN;
+    ctx.fillStyle = `hsl(${Math.round(80*pct)},80%,42%)`;
+    ctx.beginPath(); ctx.roundRect(281, 46, Math.max(0, pct*187), 14, 3); ctx.fill();
+  } else {
+    // Ready — full bright bar
+    ctx.fillStyle = 'rgba(100,220,40,0.6)';
+    ctx.beginPath(); ctx.roundRect(281, 46, 187, 14, 3); ctx.fill();
+  }
+  ctx.fillStyle = flipReady ? '#aaf060' : (flipTimer > 0 ? '#ffffff' : '#887050');
+  ctx.font = 'bold 11px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText(
+    flipTimer > 0 ? '🌀 FLIPPING!' : (flipReady ? '↑ FLIP READY' : '↑ FLIP COOLING DOWN'),
+    374, 57
+  );
+
+  ctx.fillStyle = 'rgba(255,210,80,0.28)'; ctx.font = '13px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('HOLD SPACE · ← → dodge · ↑ FLIP', 240, 630);
+}
+
+// ── DRAW: GAME OVER ────────────────────────────────────────────────────────
+function drawGameOver() {
+  const isHeat = deathReason === 'heat';
+  const now    = Date.now();
+
+  // Animated dark overlay
+  ctx.fillStyle = isHeat ? 'rgba(30,4,0,0.86)' : 'rgba(0,0,20,0.86)';
+  ctx.fillRect(0, 0, 480, 640);
+
+  // Floating ember / spark particles (no state — pure time-based)
+  for (let i = 0; i < 28; i++) {
+    const seed  = i * 131.7;
+    const speed = 0.6 + (seed % 3) * 0.35;
+    const ex    = (seed * 3.9 + now * 0.02 * ((seed % 5)*0.2+0.5)) % 480;
+    const ey    = 640 - ((now * speed * 0.04 + seed * 9.1) % 720);
+    const er    = 1.2 + (i % 3) * 0.9;
+    const alpha = (0.25 + 0.45 * Math.abs(Math.sin(now/400 + seed))) * Math.min(1, ey/200);
+    ctx.fillStyle = isHeat
+      ? (i%3===0 ? `rgba(255,90,10,${alpha})` : i%3===1 ? `rgba(255,190,30,${alpha*0.7})` : `rgba(180,30,0,${alpha*0.5})`)
+      : (i%3===0 ? `rgba(120,60,255,${alpha*0.6})` : `rgba(60,140,255,${alpha*0.4})`);
+    ctx.beginPath(); ctx.arc(ex, ey, er, 0, Math.PI*2); ctx.fill();
+  }
+
+  // Card background with inner gradient glow
+  const cg = ctx.createLinearGradient(28, 72, 28, 575);
+  cg.addColorStop(0, isHeat ? 'rgba(55,8,0,0.99)' : 'rgba(8,4,28,0.99)');
+  cg.addColorStop(1, 'rgba(5,2,0,0.99)');
+  ctx.fillStyle = cg;
+  ctx.strokeStyle = isHeat ? '#cc3300' : '#5522cc';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.roundRect(28, 72, 424, 503, 20); ctx.fill(); ctx.stroke();
+
+  // Top edge inner glow
+  const edgeGlow = ctx.createLinearGradient(28, 72, 28, 200);
+  edgeGlow.addColorStop(0, isHeat ? 'rgba(255,80,0,0.18)' : 'rgba(100,60,255,0.14)');
+  edgeGlow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = edgeGlow;
+  ctx.beginPath(); ctx.roundRect(28, 72, 424, 503, 20); ctx.fill();
+
+  // Big icon
+  ctx.font = '48px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText(isHeat ? '🔥' : '🚨', 240, 138);
+
+  // Title with text shadow effect
+  ctx.shadowColor = isHeat ? 'rgba(255,80,0,0.7)' : 'rgba(180,60,255,0.6)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle  = isHeat ? '#ff6622' : '#ff3344';
+  ctx.font = 'bold 40px Segoe UI';
+  ctx.fillText(isHeat ? 'OVERHEATED!' : 'CAUGHT!', 240, 183);
+  ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+
+  // Subtitle
+  ctx.fillStyle = 'rgba(210,185,160,0.75)'; ctx.font = '13px Segoe UI';
+  ctx.fillText(
+    isHeat ? 'You pushed too hard — the heat took you down.' : 'A poacher or barrier ended your run.',
+    240, 204
+  );
+
+  // ── Stats row ─────────────────────────────────────────────────────────────
+  ctx.fillStyle = 'rgba(255,200,80,0.07)';
+  ctx.beginPath(); ctx.roundRect(42, 215, 396, 72, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(200,140,30,0.28)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(42, 215, 396, 72, 10); ctx.stroke();
+
+  const statItems = [
+    { label:'DISTANCE',     val:`${score}m`,    x: 114 },
+    { label:'CUBS SAVED',   val:`🐾 ${cubsSaved}`, x: 240 },
+    { label:'COINS EARNED', val:`+${runCoins}🪙`,  x: 368 },
+  ];
+  for (const st of statItems) {
+    ctx.fillStyle = '#f5c030'; ctx.font = 'bold 21px Segoe UI'; ctx.textAlign = 'center';
+    ctx.fillText(st.val, st.x, 248);
+    ctx.fillStyle = 'rgba(175,135,55,0.65)'; ctx.font = '9.5px Segoe UI';
+    ctx.fillText(st.label, st.x, 264);
+  }
+  // Vertical dividers inside stats
+  ctx.strokeStyle = 'rgba(200,140,30,0.22)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(177, 222); ctx.lineTo(177, 282); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(302, 222); ctx.lineTo(302, 282); ctx.stroke();
+
+  // ── Conservation fact ──────────────────────────────────────────────────────
+  ctx.strokeStyle = 'rgba(200,130,20,0.35)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(52, 298); ctx.lineTo(428, 298); ctx.stroke();
+
+  ctx.shadowColor = 'rgba(230,120,20,0.5)'; ctx.shadowBlur = 6;
+  ctx.fillStyle = '#e8791a'; ctx.font = 'bold 11px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText('DID YOU KNOW?', 240, 317);
+  ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+
+  ctx.fillStyle = 'rgba(240,222,185,0.9)'; ctx.font = '14px Segoe UI';
+  wrapText(currentFact, 240, 340, 352, 24);
+
+  ctx.strokeStyle = 'rgba(200,130,20,0.35)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(52, 420); ctx.lineTo(428, 420); ctx.stroke();
+
+  // ── PLAY AGAIN button (left) ───────────────────────────────────────────────
+  const pulse = 0.88 + 0.12 * Math.sin(now / 360);
+  const paR = Math.round(190 * pulse), paG = Math.round(100 * pulse);
+  ctx.fillStyle = `rgba(${paR},${paG},8,0.97)`;
+  ctx.beginPath(); ctx.roundRect(BTN_AGAIN.x-BTN_AGAIN.w/2, BTN_AGAIN.y-BTN_AGAIN.h/2, BTN_AGAIN.w, BTN_AGAIN.h, 12); ctx.fill();
+  ctx.strokeStyle = '#f5c030'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(BTN_AGAIN.x-BTN_AGAIN.w/2, BTN_AGAIN.y-BTN_AGAIN.h/2, BTN_AGAIN.w, BTN_AGAIN.h, 12); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 17px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText('▶  PLAY AGAIN', BTN_AGAIN.x, BTN_AGAIN.y + 4);
+  ctx.fillStyle = 'rgba(255,215,100,0.45)'; ctx.font = '10px Segoe UI';
+  ctx.fillText('SPACE  /  ENTER', BTN_AGAIN.x, BTN_AGAIN.y + 18);
+
+  // ── MAIN MENU button (right) ───────────────────────────────────────────────
+  ctx.fillStyle = 'rgba(16,8,2,0.97)';
+  ctx.beginPath(); ctx.roundRect(BTN_GMENU.x-BTN_GMENU.w/2, BTN_GMENU.y-BTN_GMENU.h/2, BTN_GMENU.w, BTN_GMENU.h, 12); ctx.fill();
+  ctx.strokeStyle = '#7a5820'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(BTN_GMENU.x-BTN_GMENU.w/2, BTN_GMENU.y-BTN_GMENU.h/2, BTN_GMENU.w, BTN_GMENU.h, 12); ctx.stroke();
+  ctx.fillStyle = '#c8a050'; ctx.font = 'bold 16px Segoe UI';
+  ctx.fillText('☰  MENU', BTN_GMENU.x, BTN_GMENU.y + 4);
+  ctx.fillStyle = 'rgba(160,115,40,0.45)'; ctx.font = '10px Segoe UI';
+  ctx.fillText('M  key', BTN_GMENU.x, BTN_GMENU.y + 18);
+
+  // Credit
+  ctx.fillStyle = 'rgba(150,95,35,0.45)'; ctx.font = 'italic 11px Segoe UI';
+  ctx.fillText('Support real cheetahs → cheetah.org', 240, 590);
+}
+
+// ── DRAW: SHOP SCREEN ──────────────────────────────────────────────────────
+function drawShopScreen() {
+  ctx.fillStyle = 'rgba(6,2,0,0.98)';
+  ctx.fillRect(0, 0, 480, 640);
+
+  // Header
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f5c030'; ctx.font = 'bold 26px Segoe UI';
+  ctx.fillText('SKINS & SHOP', 240, 36);
+  ctx.fillStyle = '#ffd700'; ctx.font = 'bold 15px Segoe UI';
+  ctx.fillText(`🪙 ${coins} coins`, 240, 58);
+  ctx.strokeStyle = '#c8860a'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(20, 67); ctx.lineTo(460, 67); ctx.stroke();
+
+  for (let i = 0; i < SKINS.length; i++) {
+    const skin   = SKINS[i];
+    const cardY  = CARD_START + i * CARD_H;
+    const owned  = ownedSkins.includes(skin.id);
+    const active = selectedSkin === skin.id;
+    const cubsOk = skin.unlockCubs ? totalCubsEver >= skin.unlockCubs : true;
+
+    // Card bg
+    ctx.fillStyle = active ? 'rgba(200,134,10,0.3)' : owned ? 'rgba(28,16,4,0.95)' : 'rgba(12,6,0,0.95)';
+    ctx.strokeStyle = active ? '#f5c030' : owned ? '#6a4a10' : '#251405';
+    ctx.lineWidth = active ? 2.5 : 1.5;
+    ctx.beginPath(); ctx.roundRect(16, cardY, 448, CARD_H-4, 10); ctx.fill(); ctx.stroke();
+
+    // Mini cheetah (scaled into 70x80 area on left of card)
+    ctx.save();
+    ctx.beginPath(); ctx.roundRect(18, cardY+2, 72, CARD_H-8, 8); ctx.clip();
+    ctx.translate(54, cardY + 56);
+    ctx.scale(0.33, 0.33);
+    drawCheetahBody(0, 0, skin, 0, 0);
+    ctx.restore();
+
+    // Name
+    ctx.textAlign = 'left';
+    ctx.fillStyle = active ? '#f5c030' : owned ? '#e8d090' : '#806030';
+    ctx.font = `bold 15px Segoe UI`;
+    ctx.fillText(skin.name, 100, cardY + 22);
+
+    // Cost / unlock line
+    if (skin.unlockCubs) {
+      const prog = Math.min(totalCubsEver, skin.unlockCubs);
+      ctx.fillStyle = cubsOk ? '#88c048' : '#887040';
+      ctx.font = '12px Segoe UI';
+      ctx.fillText(`🐾 Save ${skin.unlockCubs} cubs total  (${prog}/${skin.unlockCubs})`, 100, cardY + 40);
+    } else if (skin.cost === 0) {
+      ctx.fillStyle = '#88c048'; ctx.font = '12px Segoe UI';
+      ctx.fillText('Free  ·  Always unlocked', 100, cardY + 40);
+    } else {
+      ctx.fillStyle = (owned || coins >= skin.cost) ? '#ffd700' : '#705020';
+      ctx.font = '12px Segoe UI';
+      ctx.fillText(`🪙 ${skin.cost} coins`, 100, cardY + 40);
+    }
+
+    // Short fact
+    ctx.fillStyle = 'rgba(170,145,100,0.65)'; ctx.font = 'italic 10.5px Segoe UI';
+    const sf = skin.fact.length > 52 ? skin.fact.slice(0,52)+'…' : skin.fact;
+    ctx.fillText(sf, 100, cardY + 57);
+
+    // Action button (right side)
+    const bx = 394, by2 = cardY + 47, bw = 84, bh = 30;
+    let label, bg, fg;
+    if (active) {
+      label='✓ ACTIVE'; bg='#a86e08'; fg='#fff';
+    } else if (owned) {
+      label='SELECT'; bg='#284a08'; fg='#a8e048';
+    } else if (skin.unlockCubs && !cubsOk) {
+      label='LOCKED'; bg='#140800'; fg='#4a3010';
+    } else if (skin.cost > 0 && coins < skin.cost) {
+      label='NEED COINS'; bg='#140800'; fg='#4a3010';
+    } else {
+      label = skin.cost > 0 ? `BUY ${skin.cost}🪙` : 'SELECT';
+      bg='#183810'; fg='#80e030';
+    }
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.roundRect(bx-bw/2, by2-bh/2, bw, bh, 6); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.roundRect(bx-bw/2, by2-bh/2, bw, bh, 6); ctx.stroke();
+    ctx.fillStyle = fg; ctx.font = `bold ${label.length > 8 ? 9 : 11}px Segoe UI`;
+    ctx.textAlign = 'center'; ctx.fillText(label, bx, by2+4);
+  }
+
+  // Back button
+  ctx.fillStyle = 'rgba(35,18,4,0.95)';
+  ctx.beginPath(); ctx.roundRect(BTN_BACK.x-BTN_BACK.w/2, BTN_BACK.y-BTN_BACK.h/2, BTN_BACK.w, BTN_BACK.h, 9); ctx.fill();
+  ctx.strokeStyle = '#6a4a10'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(BTN_BACK.x-BTN_BACK.w/2, BTN_BACK.y-BTN_BACK.h/2, BTN_BACK.w, BTN_BACK.h, 9); ctx.stroke();
+  ctx.fillStyle = '#c8a050'; ctx.font = 'bold 14px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText('← BACK', BTN_BACK.x, BTN_BACK.y+5);
+}
+
+function wrapText(text, cx, y, maxW, lh) {
+  const words = text.split(' '); let line = '';
+  for (const w of words) {
+    const t = line + w + ' ';
+    if (ctx.measureText(t).width > maxW && line) { ctx.fillText(line.trim(), cx, y); line = w+' '; y+=lh; }
+    else line = t;
+  }
+  ctx.fillText(line.trim(), cx, y);
+}
+
+// ── TITLE SCREEN BUTTONS ───────────────────────────────────────────────────
+const BTN_PLAY  = { x: 240, y: 415, w: 200, h: 52 };
+const BTN_SHOP  = { x: 240, y: 480, w: 200, h: 46 };
+const BTN_ACCT  = { x: 240, y: 538, w: 200, h: 36 };
+const BTN_BACK  = { x: 240, y: 604, w: 160, h: 36 };
+const BTN_AGAIN = { x: 152, y: 468, w: 182, h: 50 };
+const BTN_GMENU = { x: 338, y: 468, w: 148, h: 50 };
+const CARD_START = 76;
+const CARD_H     = 94;
+
+function inBtn(btn, mx, my) {
+  return mx >= btn.x - btn.w/2 && mx <= btn.x + btn.w/2 &&
+         my >= btn.y - btn.h/2 && my <= btn.y + btn.h/2;
+}
+
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (480 / rect.width);
+  const my = (e.clientY - rect.top)  * (640 / rect.height);
+  if (gameState === 'title') {
+    if (inBtn(BTN_PLAY, mx, my)) startGame();
+    if (inBtn(BTN_SHOP, mx, my)) { gameState = 'shop'; }
+    if (inBtn(BTN_ACCT, mx, my)) showAccountOverlay();
+  }
+  if (gameState === 'dead') {
+    if (inBtn(BTN_AGAIN, mx, my)) startGame();
+    if (inBtn(BTN_GMENU, mx, my)) { gameState = 'title'; }
+  }
+  if (gameState === 'shop') {
+    if (inBtn(BTN_BACK, mx, my)) { gameState = 'title'; return; }
+    for (let i = 0; i < SKINS.length; i++) {
+      const skin  = SKINS[i];
+      const cardY = CARD_START + i * CARD_H;
+      const bx = 394, by2 = cardY + 47, bw = 84, bh = 30;
+      if (mx >= bx-bw/2 && mx <= bx+bw/2 && my >= by2-bh/2 && my <= by2+bh/2) {
+        const owned = ownedSkins.includes(skin.id);
+        if (owned) {
+          selectedSkin = skin.id; saveProgress();
+        } else if (skin.unlockCubs && totalCubsEver >= skin.unlockCubs) {
+          ownedSkins.push(skin.id); selectedSkin = skin.id; saveProgress();
+        } else if (!skin.unlockCubs && coins >= skin.cost) {
+          coins -= skin.cost; ownedSkins.push(skin.id); selectedSkin = skin.id; saveProgress();
+        }
+      }
+    }
+  }
+});
+
+function startGame() {
+  gameState = 'playing'; score = 0; cubsSaved = 0; runCoins = 0;
+  obstacles = []; cubs = []; sideEnv = [];
+  spawnTimer = 0; cubCooldown = 280;
+  baseSpeed = 0.005; heat = 0; isSprinting = false; flipTimer = 0; flipCooldown = 0;
+  poseTimer = 0; poseFrame = 0;
+  laneIndex = 1; cheetahX = LANE_POS[1]; targetX = LANE_POS[1];
+  dustParticles = []; sparkleParticles = []; popups = [];
+  groundOffset = 0; sideEnvTimer = 0; spawnEvery = 110;
+}
+
+function drawTitleScreen() {
+  // Same background draws first, then overlay
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, 480, 640);
+
+  // Title
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f5c030';
+  ctx.font = 'bold 38px Segoe UI';
+  ctx.fillText('SPRINT FOR', 240, 200);
+  ctx.fillStyle = '#e8791a';
+  ctx.font = 'bold 46px Segoe UI';
+  ctx.fillText('SURVIVAL', 240, 252);
+
+  // Paw print divider
+  ctx.fillStyle = '#c8860a';
+  ctx.font = '18px Segoe UI';
+  ctx.fillText('🐾  ·  🐾  ·  🐾', 240, 285);
+
+  // Subtitle
+  ctx.fillStyle = 'rgba(255,220,160,0.75)';
+  ctx.font = '14px Segoe UI';
+  ctx.fillText('Help a cheetah survive the wild.', 240, 318);
+  ctx.fillText('Only ~7,000 remain.', 240, 338);
+
+  // Account badge (top-right corner)
+  const userLabel = currentUser ? `👤 ${currentUser}` : '👤 Guest';
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.roundRect(320, 12, 148, 26, 8); ctx.fill();
+  ctx.fillStyle = currentUser ? '#ffd700' : 'rgba(180,130,50,0.55)';
+  ctx.font = 'bold 12px Segoe UI'; ctx.textAlign = 'left';
+  ctx.fillText(userLabel, 332, 30);
+  ctx.textAlign = 'center';
+
+  // Coin display
+  ctx.fillStyle = '#ffd700'; ctx.font = 'bold 14px Segoe UI';
+  ctx.fillText(`🪙 ${coins} coins`, 240, 380);
+
+  // PLAY button
+  const pulse = 0.85 + 0.15 * Math.sin(Date.now() / 400);
+  ctx.fillStyle = `rgba(${Math.round(200*pulse)},${Math.round(120*pulse)},10,0.95)`;
+  ctx.beginPath(); ctx.roundRect(BTN_PLAY.x-BTN_PLAY.w/2, BTN_PLAY.y-BTN_PLAY.h/2, BTN_PLAY.w, BTN_PLAY.h, 12); ctx.fill();
+  ctx.strokeStyle = '#f5c030'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(BTN_PLAY.x-BTN_PLAY.w/2, BTN_PLAY.y-BTN_PLAY.h/2, BTN_PLAY.w, BTN_PLAY.h, 12); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 22px Segoe UI';
+  ctx.fillText('▶  PLAY', BTN_PLAY.x, BTN_PLAY.y + 8);
+
+  // SKINS & SHOP button
+  ctx.fillStyle = 'rgba(40,25,5,0.88)';
+  ctx.beginPath(); ctx.roundRect(BTN_SHOP.x-BTN_SHOP.w/2, BTN_SHOP.y-BTN_SHOP.h/2, BTN_SHOP.w, BTN_SHOP.h, 12); ctx.fill();
+  ctx.strokeStyle = '#c8a050'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(BTN_SHOP.x-BTN_SHOP.w/2, BTN_SHOP.y-BTN_SHOP.h/2, BTN_SHOP.w, BTN_SHOP.h, 12); ctx.stroke();
+  ctx.fillStyle = '#e8c870'; ctx.font = 'bold 18px Segoe UI';
+  ctx.fillText('🎨  SKINS & SHOP', BTN_SHOP.x, BTN_SHOP.y + 7);
+
+  // ACCOUNT button
+  ctx.fillStyle = currentUser ? 'rgba(20,40,8,0.88)' : 'rgba(20,10,2,0.88)';
+  ctx.beginPath(); ctx.roundRect(BTN_ACCT.x-BTN_ACCT.w/2, BTN_ACCT.y-BTN_ACCT.h/2, BTN_ACCT.w, BTN_ACCT.h, 10); ctx.fill();
+  ctx.strokeStyle = currentUser ? '#407820' : '#5a3c08'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.roundRect(BTN_ACCT.x-BTN_ACCT.w/2, BTN_ACCT.y-BTN_ACCT.h/2, BTN_ACCT.w, BTN_ACCT.h, 10); ctx.stroke();
+  ctx.fillStyle = currentUser ? '#88d040' : '#8a6030'; ctx.font = 'bold 14px Segoe UI';
+  ctx.fillText(currentUser ? `👤 ${currentUser}  ·  switch` : '👤  LOG IN / CREATE ACCOUNT', BTN_ACCT.x, BTN_ACCT.y + 5);
+
+  // Bottom credit
+  ctx.fillStyle = 'rgba(180,120,40,0.4)'; ctx.font = 'italic 11px Segoe UI';
+  ctx.fillText('cheetah.org  ·  learn more', 240, 580);
+}
+
+// ── UPDATE ─────────────────────────────────────────────────────────────────
+function update() {
+  if (gameState !== 'playing') return;
+
+  // Pose cycle
+  const pr = isSprinting ? 5 : 9;
+  if (++poseTimer >= pr) { poseFrame = 1-poseFrame; poseTimer = 0; }
+
+  // Flip timer
+  if (flipTimer > 0) {
+    flipTimer++;
+    if (flipTimer >= FLIP_FRAMES) {
+      flipTimer = 0; flipCooldown = FLIP_COOLDOWN;
+      spawnDust(cheetahX, FLOOR_Y + 10); // landing dust burst
+      for (let i = 0; i < 3; i++) spawnDust(cheetahX + (Math.random()-0.5)*40, FLOOR_Y + 14);
+    }
+  }
+  if (flipCooldown > 0) flipCooldown--;
+
+  // Sprint + heat
+  isSprinting = !!keys[' '] && heat < 100;
+  const mult  = isSprinting ? 2.1 : 1;
+  const speed = (baseSpeed + score/260000) * mult;
+
+  if (isSprinting) {
+    heat = Math.min(100, heat + HEAT_RISE);
+    if (heat >= 100) {
+      runCoins = Math.floor(score/10) + cubsSaved*5;
+      coins += runCoins; totalCubsEver += cubsSaved; saveProgress();
+      gameState='dead'; deathReason='heat';
+      currentFact=FACTS[Math.floor(Math.random()*FACTS.length)]; return;
+    }
+  } else { heat = Math.max(0, heat - HEAT_COOL); }
+
+  score += isSprinting ? 2 : 1;
+  cheetahX += (targetX - cheetahX) * 0.16;
+
+  // Ground scrolling
+  groundOffset = (groundOffset + speed * 0.55) % 1;
+
+  // Dust
+  if (score % 3 === 0) spawnDust(cheetahX, FLOOR_Y + 12);
+
+  // Particles
+  for (const p of dustParticles)    { p.x+=p.vx; p.y+=p.vy; p.life-=0.04; }
+  for (const p of sparkleParticles) { p.x+=p.vx; p.y+=p.vy; p.life-=0.05; }
+  for (const p of popups)           { p.y-=1; p.life-=0.022; }
+  dustParticles    = dustParticles.filter(p=>p.life>0);
+  sparkleParticles = sparkleParticles.filter(p=>p.life>0);
+  popups           = popups.filter(p=>p.life>0);
+
+  // Side environment
+  if (++sideEnvTimer >= 50) { spawnSideEnv(); sideEnvTimer = 0; }
+  for (const e of sideEnv) e.progress += speed * 0.8;
+  sideEnv = sideEnv.filter(e => e.progress < 1.1);
+
+  // Obstacles
+  spawnEvery = Math.max(52, 110 - score/100);
+  if (++spawnTimer >= spawnEvery) { spawnObstacle(); spawnTimer = 0; }
+  for (const ob of obstacles) ob.progress += speed;
+
+  // Cubs
+  for (const c of cubs) c.progress += speed;
+
+  // Cub collision (collect when near player level)
+  cubs = cubs.filter(c => {
+    if (c.progress > 0.88 && c.lane === laneIndex) {
+      cubsSaved++; spawnSparkle(cheetahX, FLOOR_Y - 40); return false;
+    }
+    return c.progress < 1.05;
+  });
+
+  // Obstacle collision (skipped while flipping)
+  for (const ob of obstacles) {
+    if (ob.progress > 0.90 && ob.lane === laneIndex && flipTimer === 0) {
+      runCoins = Math.floor(score/10) + cubsSaved*5;
+      coins += runCoins; totalCubsEver += cubsSaved; saveProgress();
+      gameState='dead'; deathReason='caught';
+      currentFact=FACTS[Math.floor(Math.random()*FACTS.length)]; return;
+    }
+  }
+  obstacles = obstacles.filter(ob => ob.progress < 1.05);
+}
+
+// ── DRAW ───────────────────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, 480, 640);
+  drawBackground();
+
+  // Draw particles behind obstacles
+  for (const p of dustParticles) {
+    ctx.fillStyle = `rgba(175,125,55,${p.life*0.5})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size*p.life, 0, Math.PI*2); ctx.fill();
+  }
+
+  // Sort obstacles + cubs by progress so closer ones draw on top
+  const allItems = [
+    ...obstacles.map(o=>({...o, kind:'obs'})),
+    ...cubs.map(c=>({...c, kind:'cub'}))
+  ].sort((a,b)=>a.progress-b.progress);
+
+  for (const item of allItems) {
+    const { x, y, s } = proj(LANE_POS[item.lane], item.progress);
+    // Ground shadow beneath each object
+    ctx.fillStyle = `rgba(0,0,0,${0.18 * s})`;
+    ctx.beginPath(); ctx.ellipse(x, y + 38*s, 30*s, 8*s, 0, 0, Math.PI*2); ctx.fill();
+    if (item.kind === 'cub') drawCubObj(x, y, s);
+    else if (item.type === 'truck') drawTruck(x, y, s);
+    else drawFence(x, y, s);
+  }
+
+  // Cheetah (always at front)
+  drawCheetah(cheetahX, FLOOR_Y - 30, heat);
+
+  // Sparkles + popups on top
+  for (const p of sparkleParticles) {
+    ctx.fillStyle = `rgba(255,220,60,${p.life})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size*p.life, 0, Math.PI*2); ctx.fill();
+  }
+  for (const p of popups) {
+    ctx.fillStyle = `rgba(255,220,60,${p.life})`;
+    ctx.font = `bold ${Math.round(14+(1-p.life)*4)}px Segoe UI`;
+    ctx.textAlign = 'center'; ctx.fillText(p.text, p.x, p.y);
+  }
+
+  if (gameState === 'title') { drawTitleScreen(); return; }
+  if (gameState === 'shop')  { drawShopScreen();  return; }
+  drawHUD();
+  if (gameState === 'dead') drawGameOver();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+
+// Auto-login: Firebase restores the last signed-in session automatically (silently —
+// never block startup with the overlay; guest progress already loaded as defaults above).
+auth.onAuthStateChanged(async (user) => {
+  if (!user) return;
+  try {
+    const doc = await db.collection('users').doc(user.uid).get();
+    if (!doc.exists) return;
+    currentUid  = user.uid;
+    currentUser = doc.data().username;
+    loadUserData(doc.data());
+  } catch (e) { console.error('Auto-login failed:', e); }
+});
+
+loop();
+</script>
+</body>
+</html>
