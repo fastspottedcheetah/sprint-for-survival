@@ -450,7 +450,9 @@ function drawCheetahBody(x, y, skin, hot, pose) {
     ctx.beginPath(); ctx.arc(x+18,y+30,2.8,0,Math.PI*2); ctx.fill();
   }
 
-  // ── HAUNCHES — wider, powerful ──
+  // ── HAUNCHES + BODY + SPOTS — scaled narrower for a leaner silhouette ──
+  ctx.save();
+  ctx.translate(x, 0); ctx.scale(0.75, 1); ctx.translate(-x, 0);
   ctx.fillStyle=col;
   ctx.beginPath();
   ctx.moveTo(x-34,y+28);
@@ -556,20 +558,21 @@ function drawCheetahBody(x, y, skin, hot, pose) {
       ctx.beginPath(); ctx.ellipse(x+dx,y+dy,rx,ry,ang,0,Math.PI*2); ctx.fill();
     }
   }
+  ctx.restore();
 
   // ── NECK ──
   ctx.fillStyle=col;
   ctx.beginPath();
-  ctx.moveTo(x-12,y-40);
-  ctx.bezierCurveTo(x-13,y-48,x-9,y-54,x-3,y-57);
-  ctx.bezierCurveTo(x+3,y-57,x+9,y-53,x+12,y-48);
-  ctx.lineTo(x+12,y-40); ctx.closePath(); ctx.fill();
+  ctx.moveTo(x-9,y-40);
+  ctx.bezierCurveTo(x-10,y-48,x-7,y-54,x-3,y-57);
+  ctx.bezierCurveTo(x+3,y-57,x+7,y-53,x+9,y-48);
+  ctx.lineTo(x+9,y-40); ctx.closePath(); ctx.fill();
   // Neck shading
-  const nG=ctx.createLinearGradient(x+12,y-57,x-12,y-40);
+  const nG=ctx.createLinearGradient(x+9,y-57,x-9,y-40);
   nG.addColorStop(0,'rgba(255,230,120,0.13)'); nG.addColorStop(1,'rgba(0,0,0,0.2)');
   ctx.fillStyle=nG; ctx.beginPath();
-  ctx.moveTo(x-12,y-40); ctx.bezierCurveTo(x-13,y-48,x-9,y-54,x-3,y-57);
-  ctx.bezierCurveTo(x+3,y-57,x+9,y-53,x+12,y-48); ctx.lineTo(x+12,y-40); ctx.closePath(); ctx.fill();
+  ctx.moveTo(x-9,y-40); ctx.bezierCurveTo(x-10,y-48,x-7,y-54,x-3,y-57);
+  ctx.bezierCurveTo(x+3,y-57,x+7,y-53,x+9,y-48); ctx.lineTo(x+9,y-40); ctx.closePath(); ctx.fill();
   ctx.strokeStyle='rgba(0,0,0,0.12)'; ctx.lineWidth=0.8;
   for (let i=0;i<7;i++) {
     ctx.beginPath(); ctx.moveTo(x-9+i*3,y-41); ctx.lineTo(x-8+i*3,y-50); ctx.stroke();
