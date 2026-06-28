@@ -1628,13 +1628,17 @@ function update() {
     return c.progress < 1.05;
   });
 
-  // Obstacle collision (skipped while flipping)
+  // Obstacle collision (skipped while flipping) / jump-over reward
   for (const ob of obstacles) {
-    if (ob.progress > 0.90 && ob.lane === laneIndex && flipTimer === 0) {
-      runCoins = Math.floor(score/10) + cubsSaved*5;
-      coins += runCoins; totalCubsEver += cubsSaved; saveProgress();
-      gameState='dead'; deathReason='caught';
-      currentFact=FACTS[Math.floor(Math.random()*FACTS.length)]; return;
+    if (ob.progress > 0.90 && ob.lane === laneIndex) {
+      if (flipTimer === 0) {
+        runCoins = Math.floor(score/10) + cubsSaved*5;
+        coins += runCoins; totalCubsEver += cubsSaved; saveProgress();
+        gameState='dead'; deathReason='caught';
+        currentFact=FACTS[Math.floor(Math.random()*FACTS.length)]; return;
+      } else if (!ob.jumped) {
+        ob.jumped = true; cubsSaved++; spawnSparkle(cheetahX, FLOOR_Y - 40);
+      }
     }
   }
   obstacles = obstacles.filter(ob => ob.progress < 1.05);
