@@ -1637,7 +1637,8 @@ function update() {
         gameState='dead'; deathReason='caught';
         currentFact=FACTS[Math.floor(Math.random()*FACTS.length)]; return;
       } else if (!ob.jumped) {
-        ob.jumped = true; cubsSaved++; spawnSparkle(cheetahX, FLOOR_Y - 40);
+        ob.jumped = true;
+        if (Math.random() < 0.4) { cubsSaved++; spawnSparkle(cheetahX, FLOOR_Y - 40); }
       }
     }
   }
